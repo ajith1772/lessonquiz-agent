@@ -4,13 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>EDuAI — AI Classroom Portal for Teachers and Students</title>
-  <link rel="stylesheet" href="styles.css?v=6" />
+  <link rel="stylesheet" href="styles.css?v=7" />
 </head>
 <body>
-  <!-- ==================== LANDING HOME PAGE (EDuAI) ==================== -->
+  <!-- ==================== LANDING HOME PAGE V2 (EDuAI) ==================== -->
   <section id="landing-view" class="landing-view">
     <div class="landing-container">
-      <!-- Top Minimalist Bar -->
+      <!-- Single-Line Top Bar: EDuAI Left | Follow, Sign Up Icon, Sign In Icon Right -->
       <header class="home-topbar">
         <div class="home-brand">
           <div class="brand-logo lg">E</div>
@@ -20,118 +20,221 @@
           </div>
         </div>
 
-        <div class="home-top-right">
-          <!-- Plain Text Role Tabs -->
-          <nav class="role-tabs" aria-label="Portal Role">
-            <button type="button" class="role-tab-btn active" data-role="teachers">Teachers</button>
-            <button type="button" class="role-tab-btn" data-role="students">Students</button>
-          </nav>
+        <div class="home-top-actions">
+          <button type="button" id="landing-follow-btn" class="follow-pill-btn" title="Follow EDuAI">
+            <svg viewBox="0 0 24 24" class="nav-svg"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
+            <span>Follow</span>
+          </button>
 
-          <!-- Icon-Based Login & Signup (Teachers Only) -->
-          <div id="teacher-auth-bar" class="icon-auth-bar">
-            <button type="button" id="open-signin-btn" class="auth-icon-btn" title="Teacher Sign In" aria-label="Sign In">
-              <svg viewBox="0 0 24 24" class="nav-svg"><path d="M11 7L9.6 8.4l2.6 2.6H2v2h10.2l-2.6 2.6L11 17l5-5-5-5zm9 12h-8v2h8c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2h-8v2h8v14z"/></svg>
-              <span>Sign In</span>
-            </button>
-            <button type="button" id="open-signup-btn" class="auth-icon-btn primary" title="Teacher Sign Up" aria-label="Sign Up">
+          <!-- Teacher-only Icon-Only Actions -->
+          <div id="teacher-auth-bar" class="icon-only-group">
+            <button type="button" id="open-signup-btn" class="icon-btn circle" title="Teacher Sign Up" aria-label="Teacher Sign Up">
               <svg viewBox="0 0 24 24" class="nav-svg"><path d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>
-              <span>Sign Up</span>
             </button>
-            <button type="button" id="google-quick-btn" class="auth-icon-btn" title="Continue with Google" aria-label="Google Sign In">
-              <svg viewBox="0 0 24 24" class="nav-svg"><path d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81z"/></svg>
-              <span>Google</span>
+            <button type="button" id="open-signin-btn" class="icon-btn circle primary-icon" title="Teacher Sign In" aria-label="Teacher Sign In">
+              <svg viewBox="0 0 24 24" class="nav-svg"><path d="M11 7L9.6 8.4l2.6 2.6H2v2h10.2l-2.6 2.6L11 17l5-5-5-5zm9 12h-8v2h8c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2h-8v2h8v14z"/></svg>
             </button>
           </div>
 
-          <button type="button" id="landing-theme-btn" class="icon-btn" title="Toggle Theme" aria-label="Toggle Theme">🌙</button>
+          <button type="button" id="landing-theme-btn" class="icon-btn circle" title="Toggle Theme" aria-label="Toggle Theme">🌙</button>
         </div>
       </header>
 
-      <!-- Student Plain Note (Shown when Students tab is active; login hidden) -->
-      <p id="student-home-note" class="student-plain-note hidden">
-        Student mode: Portal login is restricted to Teachers. Explore teacher-shared lessons, quizzes, games, and simulators in class.
-      </p>
-
-      <!-- Intentional Minimalist Blank White Space -->
+      <!-- Intentional White Space -->
       <div class="landing-spacer" aria-hidden="true"></div>
 
-      <!-- Plain-Text Quoted Uses of Portal (No Containers) -->
+      <!-- Student & Teacher Tabs (No Hover Coloring) -->
+      <nav class="role-tabs-bar" aria-label="Portal Audience">
+        <button type="button" class="role-tab-btn" data-role="students">Student</button>
+        <button type="button" class="role-tab-btn active" data-role="teachers">Teacher</button>
+      </nav>
+
+      <p id="student-home-note" class="student-plain-note hidden">
+        Student Access: Login and sign-up are reserved for Teachers. Explore teacher-shared lessons, games, simulators, and quizzes in class.
+      </p>
+
+      <!-- Uses of Portal: Plain-Text Quoted Blocks, 2 in a Single Line, No Containers -->
       <section class="plain-uses-section" aria-label="Uses of Portal">
-        <div class="plain-quote-block" id="quote-teachers">
-          <span class="quote-label">For Teachers</span>
-          <blockquote class="plain-quote">
-            “Upload textbooks as PDF or images once to extract every Unit and CO, prepare daily Lesson Plans and Teaching Manuals, build playable Games, Puzzles, Simulators and Worksheets, and generate CO-mapped Exams or Google Sheets Quizzes in seconds.”
-          </blockquote>
+        <!-- For Students (4 quotes, 2 per line) -->
+        <div class="audience-quotes-block">
+          <h2 class="audience-heading">For Students</h2>
+          <div class="quotes-two-col">
+            <blockquote class="plain-quote">
+              “Practice curriculum-aligned quizzes, play interactive classroom games and puzzles, explore live visual concept simulators and diagrams, and revise unit outcomes crafted by educators.”
+            </blockquote>
+            <blockquote class="plain-quote">
+              “Access unit-wise Course Outcomes (COs) and clear daily concept summaries in English, Malayalam, or Bilingual medium anytime.”
+            </blockquote>
+            <blockquote class="plain-quote">
+              “Learn complex topics visually through hands-on HTML5 science &amp; math simulators, labeled SVG diagrams, and interactive challenges.”
+            </blockquote>
+            <blockquote class="plain-quote">
+              “Check exam readiness with instant answer explanations, model question papers, and revision activities prepared by your teachers.”
+            </blockquote>
+          </div>
         </div>
 
-        <div class="plain-quote-block" id="quote-students">
-          <span class="quote-label">For Students</span>
-          <blockquote class="plain-quote">
-            “Practice curriculum-aligned quizzes, play interactive classroom games and puzzles, explore live visual concept simulators and diagrams, and revise unit outcomes crafted by educators.”
-          </blockquote>
+        <!-- For Teachers (4 quotes, 2 per line) -->
+        <div class="audience-quotes-block">
+          <h2 class="audience-heading">For Teachers</h2>
+          <div class="quotes-two-col">
+            <blockquote class="plain-quote">
+              “Upload textbooks as PDF or images once to extract every Unit and CO, prepare daily Lesson Plans and Teaching Manuals, build playable Games, Puzzles, Simulators and Worksheets, and generate CO-mapped Exams or Google Sheets Quizzes in seconds.”
+            </blockquote>
+            <blockquote class="plain-quote">
+              “Personalized Teacher Login &amp; Focus: Sign up once with your Designation, School, multiple Classes, and Subjects so every textbook, plan, and quiz filters automatically to your classroom needs.”
+            </blockquote>
+            <blockquote class="plain-quote">
+              “Ready-to-Use Classroom Facilities: Export quizzes straight to Google Sheets (CSV/TSV), print clean A4 Teaching Manuals &amp; Question Papers, and share lessons to WhatsApp in one tap.”
+            </blockquote>
+            <blockquote class="plain-quote">
+              “Shared Educator Library &amp; Bookmarks: Publish your lessons, activities, and exams with full Author credit for fellow teachers, and keep personal bookmarks in your Saved tab offline.”
+            </blockquote>
+          </div>
         </div>
       </section>
 
-      <!-- Plain Follow, Statistics, Followers & More -->
-      <section class="plain-stats-section" aria-label="Portal Statistics and Followers">
-        <div class="plain-follow-row">
-          <button type="button" id="landing-follow-btn" class="plain-follow-btn">
-            <svg viewBox="0 0 24 24" class="nav-svg"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
-            <span>Follow EDuAI</span>
-          </button>
-          <span class="plain-stat-inline"><strong id="stat-followers">0</strong> Followers</span>
+      <!-- Elegant Black & White Container for Portal Statistics & Followers -->
+      <section class="bw-stats-container" aria-label="Portal Statistics">
+        <div class="bw-stats-header">
+          <span class="bw-kicker">EDuAI LIVE PORTAL METRICS</span>
+          <span class="bw-dot-live">LIVE</span>
         </div>
-
-        <div class="plain-stats-strip">
-          <div class="plain-stat-item"><strong id="stat-books">0</strong><span>Textbooks</span></div>
-          <div class="plain-stat-item"><strong id="stat-lessons">0</strong><span>Lesson Plans</span></div>
-          <div class="plain-stat-item"><strong id="stat-activities">0</strong><span>Activities &amp; Labs</span></div>
-          <div class="plain-stat-item"><strong id="stat-exams">0</strong><span>Exams &amp; Quizzes</span></div>
+        <div class="bw-stats-grid">
+          <div class="bw-stat-cell">
+            <strong id="stat-followers">0</strong>
+            <span>Followers</span>
+          </div>
+          <div class="bw-stat-cell">
+            <strong id="stat-books">0</strong>
+            <span>Textbooks</span>
+          </div>
+          <div class="bw-stat-cell">
+            <strong id="stat-lessons">0</strong>
+            <span>Lesson Plans</span>
+          </div>
+          <div class="bw-stat-cell">
+            <strong id="stat-activities">0</strong>
+            <span>Activities &amp; Labs</span>
+          </div>
+          <div class="bw-stat-cell">
+            <strong id="stat-exams">0</strong>
+            <span>Exams &amp; Quizzes</span>
+          </div>
         </div>
-
-        <p class="plain-more-line">
-          More: SCERT &amp; NCERT Aligned • English &amp; Malayalam Medium • Google Sheets CSV/TSV Export • Print-Ready A4 Manuals • WhatsApp Classroom Sharing
-        </p>
       </section>
     </div>
   </section>
 
-  <!-- ==================== TEACHER LOGIN / SIGNUP POPUP MODAL ==================== -->
-  <div id="auth-popup-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="auth-popup-title">
-    <div class="modal-card">
+  <!-- ==================== TEACHER SIGN UP POPUP ==================== -->
+  <div id="signup-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="signup-title">
+    <div class="modal-card modal-wide">
       <div class="modal-header">
-        <h2 id="auth-popup-title">Teacher Sign In</h2>
-        <button type="button" id="close-auth-popup-btn" class="icon-btn sm" aria-label="Close">✕</button>
+        <h2 id="signup-title">Teacher Sign Up</h2>
+        <button type="button" id="close-signup-btn" class="icon-btn sm" aria-label="Close">✕</button>
       </div>
-      <p class="muted" id="auth-popup-sub">Access your EDuAI teacher workspace.</p>
+      <p class="muted">Complete your teacher profile to create an account. Sign In is enabled after registration.</p>
 
-      <form id="email-auth-form" novalidate>
-        <div class="field">
-          <label for="email-auth-input">Email Address</label>
-          <input id="email-auth-input" type="email" placeholder="teacher@school.edu" autocomplete="email" required />
+      <form id="signup-form" novalidate>
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="su-name">Full Name</label>
+            <input id="su-name" type="text" placeholder="e.g., Anitha Menon" required />
+          </div>
+          <div class="field">
+            <label for="su-email">Email Address</label>
+            <input id="su-email" type="email" placeholder="teacher@school.edu" required />
+          </div>
+          <div class="field">
+            <label for="su-password">Password (min 6 chars)</label>
+            <input id="su-password" type="password" minlength="6" placeholder="••••••••" required />
+          </div>
+          <div class="field">
+            <label for="su-designation">Designation</label>
+            <select id="su-designation" required>
+              <option value="">-- Select Designation --</option>
+              <option value="LPST">LPST (Lower Primary)</option>
+              <option value="UPST">UPST (Upper Primary)</option>
+              <option value="HST">HST (High School)</option>
+              <option value="HSST">HSST (Higher Secondary)</option>
+              <option value="Headmaster / Principal">Headmaster / Principal</option>
+              <option value="Guest / Tutor">Guest Teacher / Tutor</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="su-school">School Name</label>
+            <input id="su-school" type="text" placeholder="e.g., GHSS Thrissur" required />
+          </div>
+          <div class="field">
+            <label for="su-medium">Preferred Medium</label>
+            <select id="su-medium" required>
+              <option value="English">English</option>
+              <option value="Malayalam">Malayalam (മലയാളം)</option>
+              <option value="Bilingual">Bilingual</option>
+            </select>
+          </div>
         </div>
+
         <div class="field mt-sm">
-          <label for="email-pass-input">Password (min 6 characters)</label>
-          <input id="email-pass-input" type="password" minlength="6" placeholder="••••••••" autocomplete="current-password" required />
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <label>Classes &amp; Subjects Taught</label>
+            <button type="button" id="su-add-pair-btn" class="btn btn-outline btn-sm">+ Add More Class &amp; Subject</button>
+          </div>
+          <div id="su-pairs-container" class="pairs-stack"></div>
         </div>
 
-        <div id="auth-error" class="error-banner hidden mt-sm" role="alert"></div>
+        <div id="su-error" class="error-banner hidden mt-sm" role="alert"></div>
 
         <div class="auth-btn-stack mt-md">
-          <button type="submit" id="auth-submit-btn" class="btn btn-primary">Sign In</button>
-          <button type="button" id="popup-google-btn" class="btn btn-outline">Continue with Google</button>
+          <button type="submit" id="su-submit-btn" class="btn btn-primary">Sign Up with Email &amp; Password</button>
+          <button type="button" id="su-google-btn" class="btn btn-outline">Sign Up &amp; Link Google Account</button>
+        </div>
+      </form>
+
+      <p class="muted mt-sm" style="text-align:center">
+        <button type="button" id="switch-to-signin-btn" class="text-link-btn">Already registered? Sign In</button>
+      </p>
+    </div>
+  </div>
+
+  <!-- ==================== TEACHER SIGN IN POPUP (GOOGLE MERGED HERE) ==================== -->
+  <div id="signin-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="signin-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="signin-title">Teacher Sign In</h2>
+        <button type="button" id="close-signin-btn" class="icon-btn sm" aria-label="Close">✕</button>
+      </div>
+      <p class="muted">Sign in with your registered teacher account.</p>
+
+      <form id="signin-form" novalidate>
+        <div class="field">
+          <label for="si-email">Email Address</label>
+          <input id="si-email" type="email" placeholder="teacher@school.edu" autocomplete="email" required />
+        </div>
+        <div class="field mt-sm">
+          <label for="si-password">Password</label>
+          <input id="si-password" type="password" minlength="6" placeholder="••••••••" autocomplete="current-password" required />
+        </div>
+
+        <div id="si-error" class="error-banner hidden mt-sm" role="alert"></div>
+
+        <div class="auth-btn-stack mt-md">
+          <button type="submit" id="si-submit-btn" class="btn btn-primary">Sign In</button>
+          <button type="button" id="si-google-btn" class="btn btn-outline">
+            <svg viewBox="0 0 24 24" class="nav-svg"><path d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81z"/></svg>
+            <span>Continue with Google</span>
+          </button>
         </div>
       </form>
 
       <p class="muted mt-md" style="text-align:center">
-        <button type="button" id="toggle-auth-mode-btn" class="text-link-btn">New to EDuAI? Create an account</button>
+        <button type="button" id="switch-to-signup-btn" class="text-link-btn">Not registered yet? Sign Up first</button>
       </p>
     </div>
   </div>
 
   <!-- ==================== AUTHENTICATED WORKSPACE SHELL ==================== -->
   <div id="app-shell" class="app-shell hidden">
-    <!-- Desktop Left Sidebar -->
     <aside class="desktop-sidebar no-print" aria-label="Desktop Navigation">
       <div class="sidebar-brand">
         <div class="brand-logo">E</div>
@@ -166,7 +269,7 @@
 
       <div class="sidebar-footer">
         <button type="button" id="desk-follow-btn" class="btn btn-outline btn-sm" style="width:100%">
-          ⭐ Follow EDuAI (<span id="desk-followers-count">0</span>)
+          ⭐ Follow (<span id="desk-followers-count">0</span>)
         </button>
         <div class="user-card-mini">
           <div class="user-row">
@@ -182,7 +285,7 @@
       </div>
     </aside>
 
-    <!-- Mobile / Tablet Compact Top Bar -->
+    <!-- Mobile / Tablet Top Bar -->
     <header class="mobile-topbar no-print">
       <div class="mobile-brand">
         <div class="brand-logo sm">E</div>
@@ -205,35 +308,20 @@
         </div>
         <div class="context-actions">
           <button type="button" id="toggle-filter-scope-btn" class="btn btn-outline btn-sm">Show All Classes</button>
-          <button type="button" id="change-context-btn" class="btn btn-primary btn-sm">✏️ Class / Subject</button>
+          <button type="button" id="change-context-btn" class="btn btn-primary btn-sm">✏️ Switch Class / Subject</button>
         </div>
       </div>
 
-      <!-- TAB 1: DAILY LESSON PLANNER -->
+      <!-- TAB 1: LESSON PLANNER -->
       <section id="view-lesson" class="tab-view active">
         <div class="desktop-split">
           <div class="card no-print">
-            <div class="section-header">
-              <div><h2>🗓️ Daily Lesson Planner</h2><p class="muted">Create a day-wise Lesson Plan &amp; Teaching Manual.</p></div>
-            </div>
+            <div class="section-header"><div><h2>🗓️ Daily Lesson Planner</h2><p class="muted">Create a day-wise Lesson Plan &amp; Teaching Manual.</p></div></div>
             <form id="lesson-form">
               <div class="form-grid-2">
-                <div class="field">
-                  <label for="lesson-class">Class</label>
-                  <select id="lesson-class" required>
-                    <option value="1">Class 1</option><option value="2">Class 2</option>
-                    <option value="3">Class 3</option><option value="4">Class 4</option>
-                    <option value="5">Class 5</option><option value="6">Class 6</option>
-                    <option value="7">Class 7</option><option value="8">Class 8</option>
-                    <option value="9">Class 9</option><option value="10">Class 10</option>
-                    <option value="11">Class 11</option><option value="12">Class 12</option>
-                  </select>
-                </div>
+                <div class="field"><label for="lesson-class">Class</label><select id="lesson-class" required><option value="1">Class 1</option><option value="2">Class 2</option><option value="3">Class 3</option><option value="4">Class 4</option><option value="5">Class 5</option><option value="6">Class 6</option><option value="7">Class 7</option><option value="8">Class 8</option><option value="9">Class 9</option><option value="10">Class 10</option><option value="11">Class 11</option><option value="12">Class 12</option></select></div>
                 <div class="field"><label for="lesson-subject">Subject</label><input id="lesson-subject" type="text" list="subject-suggestions" required /></div>
-                <div class="field">
-                  <label for="lesson-medium">Medium</label>
-                  <select id="lesson-medium"><option value="English">English</option><option value="Malayalam">Malayalam (മലയാളം)</option><option value="Bilingual">Bilingual</option></select>
-                </div>
+                <div class="field"><label for="lesson-medium">Medium</label><select id="lesson-medium"><option value="English">English</option><option value="Malayalam">Malayalam (മലയാളം)</option><option value="Bilingual">Bilingual</option></select></div>
                 <div class="field"><label for="lesson-book-select">Textbook</label><select id="lesson-book-select"><option value="">-- Manual Topic --</option></select></div>
                 <div class="field"><label for="lesson-day">Day / Date</label><input id="lesson-day" type="text" value="Day 1" required /></div>
                 <div class="field"><label for="lesson-duration">Minutes</label><input id="lesson-duration" type="number" min="20" max="120" value="40" required /></div>
@@ -289,31 +377,11 @@
             <div class="section-header"><div><h2>🎮 Activity &amp; Worksheet</h2><p class="muted">Games, Puzzles, Simulators, Videos, Diagrams &amp; Worksheets.</p></div></div>
             <form id="act-form">
               <div class="form-grid-2">
-                <div class="field">
-                  <label for="act-class">Class</label>
-                  <select id="act-class" required>
-                    <option value="1">Class 1</option><option value="2">Class 2</option>
-                    <option value="3">Class 3</option><option value="4">Class 4</option>
-                    <option value="5">Class 5</option><option value="6">Class 6</option>
-                    <option value="7">Class 7</option><option value="8">Class 8</option>
-                    <option value="9">Class 9</option><option value="10">Class 10</option>
-                    <option value="11">Class 11</option><option value="12">Class 12</option>
-                  </select>
-                </div>
+                <div class="field"><label for="act-class">Class</label><select id="act-class" required><option value="1">Class 1</option><option value="2">Class 2</option><option value="3">Class 3</option><option value="4">Class 4</option><option value="5">Class 5</option><option value="6">Class 6</option><option value="7">Class 7</option><option value="8">Class 8</option><option value="9">Class 9</option><option value="10">Class 10</option><option value="11">Class 11</option><option value="12">Class 12</option></select></div>
                 <div class="field"><label for="act-subject">Subject</label><input id="act-subject" type="text" list="subject-suggestions" required /></div>
                 <div class="field"><label for="act-medium">Medium</label><select id="act-medium"><option value="English">English</option><option value="Malayalam">Malayalam (മലയാളം)</option><option value="Bilingual">Bilingual</option></select></div>
                 <div class="field"><label for="act-book-select">Textbook</label><select id="act-book-select"><option value="">-- Manual Topic --</option></select></div>
-                <div class="field">
-                  <label for="act-type">Resource Type</label>
-                  <select id="act-type">
-                    <option value="Interactive Game">🎮 Interactive Game</option>
-                    <option value="Puzzle">🧩 Puzzle</option>
-                    <option value="Interactive Simulator">🔬 Interactive Simulator</option>
-                    <option value="Image / SVG Diagram">🖼️ Image / SVG Diagram</option>
-                    <option value="Video Lesson & Script">🎬 Video Script &amp; Guide</option>
-                    <option value="Printable Worksheet">📄 Printable Worksheet</option>
-                  </select>
-                </div>
+                <div class="field"><label for="act-type">Resource Type</label><select id="act-type"><option value="Interactive Game">🎮 Interactive Game</option><option value="Puzzle">🧩 Puzzle</option><option value="Interactive Simulator">🔬 Interactive Simulator</option><option value="Image / SVG Diagram">🖼️ Image / SVG Diagram</option><option value="Video Lesson & Script">🎬 Video Script &amp; Guide</option><option value="Printable Worksheet">📄 Printable Worksheet</option></select></div>
                 <div class="field"><label for="act-topic">Topic</label><input id="act-topic" type="text" placeholder="Concept / Chapter..." /></div>
               </div>
               <div id="act-unit-co-box" class="unit-co-picker hidden">
@@ -346,12 +414,7 @@
               <div class="section-header"><div><h3>Shared Activities &amp; Labs</h3></div></div>
               <div class="library-controls">
                 <input id="shared-act-search" type="search" placeholder="Search title, author..." />
-                <select id="shared-act-type">
-                  <option value="all">All Types</option><option value="Interactive Game">Games</option>
-                  <option value="Puzzle">Puzzles</option><option value="Interactive Simulator">Simulators</option>
-                  <option value="Image / SVG Diagram">Diagrams</option><option value="Video Lesson & Script">Videos</option>
-                  <option value="Printable Worksheet">Worksheets</option>
-                </select>
+                <select id="shared-act-type"><option value="all">All Types</option><option value="Interactive Game">Games</option><option value="Puzzle">Puzzles</option><option value="Interactive Simulator">Simulators</option><option value="Image / SVG Diagram">Diagrams</option><option value="Video Lesson & Script">Videos</option><option value="Printable Worksheet">Worksheets</option></select>
               </div>
               <div id="shared-act-list" class="library-list"></div>
             </div>
@@ -367,17 +430,7 @@
             <form id="exam-form">
               <div class="form-grid-2">
                 <div class="field"><label for="exam-mode">Format</label><select id="exam-mode"><option value="quiz">Interactive MCQ Quiz</option><option value="exam">Full Question Paper</option></select></div>
-                <div class="field">
-                  <label for="exam-class">Class</label>
-                  <select id="exam-class" required>
-                    <option value="1">Class 1</option><option value="2">Class 2</option>
-                    <option value="3">Class 3</option><option value="4">Class 4</option>
-                    <option value="5">Class 5</option><option value="6">Class 6</option>
-                    <option value="7">Class 7</option><option value="8">Class 8</option>
-                    <option value="9">Class 9</option><option value="10">Class 10</option>
-                    <option value="11">Class 11</option><option value="12">Class 12</option>
-                  </select>
-                </div>
+                <div class="field"><label for="exam-class">Class</label><select id="exam-class" required><option value="1">Class 1</option><option value="2">Class 2</option><option value="3">Class 3</option><option value="4">Class 4</option><option value="5">Class 5</option><option value="6">Class 6</option><option value="7">Class 7</option><option value="8">Class 8</option><option value="9">Class 9</option><option value="10">Class 10</option><option value="11">Class 11</option><option value="12">Class 12</option></select></div>
                 <div class="field"><label for="exam-subject">Subject</label><input id="exam-subject" type="text" list="subject-suggestions" required /></div>
                 <div class="field"><label for="exam-medium">Medium</label><select id="exam-medium"><option value="English">English</option><option value="Malayalam">Malayalam (മലയാളം)</option><option value="Bilingual">Bilingual</option></select></div>
                 <div class="field"><label for="exam-book-select">Textbook</label><select id="exam-book-select"><option value="">-- Manual Topic --</option></select></div>
@@ -439,17 +492,7 @@
             <div class="section-header"><div><h2>📚 Textbooks &amp; CO Extractor</h2><p class="muted">Upload PDF or Images using Page Range or Unit name.</p></div></div>
             <form id="tb-form">
               <div class="form-grid-2">
-                <div class="field">
-                  <label for="tb-class">Class</label>
-                  <select id="tb-class" required>
-                    <option value="1">Class 1</option><option value="2">Class 2</option>
-                    <option value="3">Class 3</option><option value="4">Class 4</option>
-                    <option value="5">Class 5</option><option value="6">Class 6</option>
-                    <option value="7">Class 7</option><option value="8">Class 8</option>
-                    <option value="9">Class 9</option><option value="10">Class 10</option>
-                    <option value="11">Class 11</option><option value="12">Class 12</option>
-                  </select>
-                </div>
+                <div class="field"><label for="tb-class">Class</label><select id="tb-class" required><option value="1">Class 1</option><option value="2">Class 2</option><option value="3">Class 3</option><option value="4">Class 4</option><option value="5">Class 5</option><option value="6">Class 6</option><option value="7">Class 7</option><option value="8">Class 8</option><option value="9">Class 9</option><option value="10">Class 10</option><option value="11">Class 11</option><option value="12">Class 12</option></select></div>
                 <div class="field"><label for="tb-subject">Subject</label><input id="tb-subject" type="text" list="subject-suggestions" required /></div>
                 <div class="field"><label for="tb-medium">Medium</label><select id="tb-medium"><option value="English">English</option><option value="Malayalam">Malayalam (മലയാളം)</option><option value="Bilingual">Bilingual</option></select></div>
                 <div class="field"><label for="tb-title">Book Title</label><input id="tb-title" type="text" placeholder="e.g., SCERT Science Part 1" required /></div>
@@ -506,55 +549,34 @@
       </section>
     </div>
 
-    <!-- Mobile & Tablet Fixed Bottom Icon Navigation -->
+    <!-- Mobile Bottom Icon Nav -->
     <nav class="mobile-bottom-nav no-print" aria-label="Mobile Navigation">
-      <button type="button" class="mob-nav-btn active" data-tab="lesson">
-        <svg viewBox="0 0 24 24" class="nav-svg"><path d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V9h14v11z"/></svg>
-        <span>Lesson</span>
-      </button>
-      <button type="button" class="mob-nav-btn" data-tab="activity">
-        <svg viewBox="0 0 24 24" class="nav-svg"><path d="M21 6H3c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-10 7H8v3H6v-3H3v-2h3V8h2v3h3v2zm4.5 2c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm4-3c-.83 0-1.5-.67-1.5-1.5S18.67 9 19.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg>
-        <span>Activity</span>
-      </button>
-      <button type="button" class="mob-nav-btn" data-tab="exam">
-        <svg viewBox="0 0 24 24" class="nav-svg"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-2 16l-4-4 1.41-1.41L12 15.17l5.59-5.59L19 11l-7 7zM13 9V3.5L18.5 9H13z"/></svg>
-        <span>Exam</span>
-      </button>
-      <button type="button" class="mob-nav-btn" data-tab="textbooks">
-        <svg viewBox="0 0 24 24" class="nav-svg"><path d="M18 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 4h5v8l-2.5-1.5L6 12V4z"/></svg>
-        <span>Books</span>
-      </button>
-      <button type="button" class="mob-nav-btn" data-tab="saved">
-        <svg viewBox="0 0 24 24" class="nav-svg"><path d="M17 3H7c-1.1 0-2 .9-2 2v16l7-3 7 3V5c0-1.1-.9-2-2-2z"/></svg>
-        <span>Saved</span>
-      </button>
+      <button type="button" class="mob-nav-btn active" data-tab="lesson"><svg viewBox="0 0 24 24" class="nav-svg"><path d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V9h14v11z"/></svg><span>Lesson</span></button>
+      <button type="button" class="mob-nav-btn" data-tab="activity"><svg viewBox="0 0 24 24" class="nav-svg"><path d="M21 6H3c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-10 7H8v3H6v-3H3v-2h3V8h2v3h3v2zm4.5 2c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm4-3c-.83 0-1.5-.67-1.5-1.5S18.67 9 19.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg><span>Activity</span></button>
+      <button type="button" class="mob-nav-btn" data-tab="exam"><svg viewBox="0 0 24 24" class="nav-svg"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-2 16l-4-4 1.41-1.41L12 15.17l5.59-5.59L19 11l-7 7zM13 9V3.5L18.5 9H13z"/></svg><span>Exam</span></button>
+      <button type="button" class="mob-nav-btn" data-tab="textbooks"><svg viewBox="0 0 24 24" class="nav-svg"><path d="M18 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 4h5v8l-2.5-1.5L6 12V4z"/></svg><span>Books</span></button>
+      <button type="button" class="mob-nav-btn" data-tab="saved"><svg viewBox="0 0 24 24" class="nav-svg"><path d="M17 3H7c-1.1 0-2 .9-2 2v16l7-3 7 3V5c0-1.1-.9-2-2-2z"/></svg><span>Saved</span></button>
     </nav>
   </div>
 
-  <!-- ONBOARDING MODAL -->
+  <!-- SWITCH ACTIVE CLASS / SUBJECT MODAL -->
   <div id="onboarding-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="onboard-title">
     <div class="modal-card">
-      <div class="modal-header"><h2 id="onboard-title">Select Your Teaching Focus</h2></div>
-      <p class="muted">We'll show textbooks, lessons, activities &amp; exams matching your selection.</p>
+      <div class="modal-header">
+        <h2 id="onboard-title">Teaching Focus</h2>
+        <button type="button" id="close-onboarding-btn" class="icon-btn sm" aria-label="Close">✕</button>
+      </div>
+      <p class="muted">Select from your registered Classes &amp; Subjects or switch focus.</p>
       <form id="onboarding-form">
-        <div class="field"><label for="onb-name">Your Name (Author Name)</label><input id="onb-name" type="text" required /></div>
-        <div class="field mt-sm"><label for="onb-school">School <span class="muted">(Optional)</span></label><input id="onb-school" type="text" /></div>
+        <div id="onb-registered-chips" class="chip-select-list mb-sm"></div>
+        <div class="field"><label for="onb-name">Your Name</label><input id="onb-name" type="text" required /></div>
+        <div class="field mt-sm"><label for="onb-school">School</label><input id="onb-school" type="text" /></div>
         <div class="form-grid-2 mt-sm">
-          <div class="field">
-            <label for="onb-class">Class</label>
-            <select id="onb-class" required>
-              <option value="1">Class 1</option><option value="2">Class 2</option>
-              <option value="3">Class 3</option><option value="4">Class 4</option>
-              <option value="5">Class 5</option><option value="6">Class 6</option>
-              <option value="7" selected>Class 7</option><option value="8">Class 8</option>
-              <option value="9">Class 9</option><option value="10">Class 10</option>
-              <option value="11">Class 11</option><option value="12">Class 12</option>
-            </select>
-          </div>
+          <div class="field"><label for="onb-class">Active Class</label><select id="onb-class" required><option value="1">Class 1</option><option value="2">Class 2</option><option value="3">Class 3</option><option value="4">Class 4</option><option value="5">Class 5</option><option value="6">Class 6</option><option value="7">Class 7</option><option value="8">Class 8</option><option value="9">Class 9</option><option value="10">Class 10</option><option value="11">Class 11</option><option value="12">Class 12</option></select></div>
           <div class="field"><label for="onb-medium">Medium</label><select id="onb-medium" required><option value="English">English</option><option value="Malayalam">Malayalam (മലയാളം)</option><option value="Bilingual">Bilingual</option></select></div>
         </div>
-        <div class="field mt-sm"><label for="onb-subject">Subject</label><input id="onb-subject" type="text" list="subject-suggestions" required /></div>
-        <div class="modal-actions"><button type="submit" class="btn btn-primary" style="width:100%">Continue to Workspace →</button></div>
+        <div class="field mt-sm"><label for="onb-subject">Active Subject</label><input id="onb-subject" type="text" list="subject-suggestions" required /></div>
+        <div class="modal-actions"><button type="submit" class="btn btn-primary" style="width:100%">Apply Focus</button></div>
       </form>
     </div>
   </div>
@@ -569,6 +591,6 @@
   </datalist>
 
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
-  <script type="module" src="app.js?v=6"></script>
+  <script type="module" src="app.js?v=7"></script>
 </body>
 </html>
