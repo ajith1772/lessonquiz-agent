@@ -11,4 +11,4 @@ export const firebaseConfig = {
 
 // 2. നിങ്ങളുടെ Cloudflare Worker URL ഇവിടെ പേസ്റ്റ് ചെയ്യുക
 export const GENERATE_FUNCTION_URL =
-  "https://lessonquiz-proxy.YOUR_SUBDOMAIN.workers.dev";
+  "https://lessonquiz-proxy.sreeboseaji.workers.dev";
