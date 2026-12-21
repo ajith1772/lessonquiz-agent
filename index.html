@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LessonQuiz Agent — Community Classroom Suite</title>
-  <link rel="stylesheet" href="styles.css?v=3" />
+  <link rel="stylesheet" href="styles.css?v=4" />
 </head>
 <body>
   <!-- Auto-Hiding Header -->
@@ -32,9 +32,6 @@
         <button type="button" id="theme-toggle" class="icon-btn" title="Dark Classroom Mode" aria-label="Toggle Dark Classroom Mode">
           <span id="theme-icon">🌙</span>
         </button>
-        <button type="button" id="settings-btn" class="icon-btn" title="Model &amp; Backend Settings" aria-label="Settings">
-          ⚙️
-        </button>
       </div>
     </div>
   </header>
@@ -48,7 +45,7 @@
             <h2>Upload Textbook (PDF or Images)</h2>
             <p class="muted">Upload once — AI extracts all Units &amp; COs and shares the textbook with all teachers.</p>
           </div>
-          <span class="tangerine-badge" id="model-pill-tb">gemini-3.8-flash</span>
+          <span class="green-badge">Auto AI Routing</span>
         </div>
 
         <form id="tb-form">
@@ -166,7 +163,6 @@
             <h2>Daily Lesson Planner &amp; Teaching Manual</h2>
             <p class="muted">Select Subject → Textbook → Unit(s) &amp; CO(s) to generate a day-wise Teaching Manual.</p>
           </div>
-          <span class="tangerine-badge" id="model-pill-lesson">gemini-3.8-flash</span>
         </div>
 
         <form id="lesson-form">
@@ -287,7 +283,6 @@
             <h2>Activity &amp; Worksheet Generator</h2>
             <p class="muted">Create playable Games, Puzzles, Interactive Simulators, Videos, Diagrams &amp; Worksheets.</p>
           </div>
-          <span class="tangerine-badge" id="model-pill-act">gemini-3.8-flash</span>
         </div>
 
         <form id="act-form">
@@ -413,7 +408,6 @@
             <h2>Exam &amp; Quiz Generator</h2>
             <p class="muted">Create interactive MCQ quizzes (CSV/Sheets) or full multi-section Exam Papers.</p>
           </div>
-          <span class="tangerine-badge" id="model-pill-exam">gemini-3.8-flash</span>
         </div>
 
         <form id="exam-form">
@@ -566,7 +560,7 @@
     <option value="ICT / Computer Science"></option>
   </datalist>
 
-  <!-- ==================== AUTH & PROFILE MODAL ==================== -->
+  <!-- ==================== AUTH & PROFILE MODAL (NO MOBILE OTP) ==================== -->
   <div id="auth-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
     <div class="modal-card">
       <div class="modal-header">
@@ -576,33 +570,13 @@
 
       <div id="auth-signin-section">
         <div class="auth-tabs">
-          <button type="button" class="auth-tab-btn active" data-auth-tab="otp">Mobile OTP</button>
-          <button type="button" class="auth-tab-btn" data-auth-tab="email">Email / Password</button>
+          <button type="button" class="auth-tab-btn active" data-auth-tab="email">Email / Password</button>
           <button type="button" class="auth-tab-btn" data-auth-tab="google">Google</button>
         </div>
 
-        <!-- Mobile OTP -->
-        <div id="auth-tab-otp" class="auth-pane">
-          <p class="muted">Enter mobile number with country code (e.g., <code>+919876543210</code>). <em>Note: Real SMS OTP requires Firebase Blaze plan; test numbers work in Firebase Console.</em></p>
-          <div class="field">
-            <label for="otp-phone">Mobile Number</label>
-            <input id="otp-phone" type="tel" placeholder="+919876543210" />
-          </div>
-          <div id="recaptcha-container" class="mt-sm"></div>
-          <button type="button" id="otp-send-btn" class="btn btn-primary mt-sm" style="width:100%">Send OTP</button>
-
-          <div id="otp-verify-group" class="hidden mt-md">
-            <div class="field">
-              <label for="otp-code">Enter 6-Digit OTP</label>
-              <input id="otp-code" type="text" maxlength="6" placeholder="123456" />
-            </div>
-            <button type="button" id="otp-verify-btn" class="btn btn-tangerine mt-sm" style="width:100%">Verify &amp; Sign In</button>
-          </div>
-        </div>
-
-        <!-- Email / Password (Free Spark Fallback) -->
-        <div id="auth-tab-email" class="auth-pane hidden">
-          <p class="muted">100% Free on Firebase Spark plan. Create an account or sign in.</p>
+        <!-- Email / Password -->
+        <div id="auth-tab-email" class="auth-pane">
+          <p class="muted">Create a teacher account or sign in with your email and password.</p>
           <form id="email-auth-form">
             <div class="field">
               <label for="email-auth-input">Email</label>
@@ -621,7 +595,7 @@
 
         <!-- Google Sign-In -->
         <div id="auth-tab-google" class="auth-pane hidden">
-          <p class="muted">Instant free Sign-In using your Google account.</p>
+          <p class="muted">Instant Sign-In using your Google account.</p>
           <button type="button" id="google-signin-btn" class="btn btn-primary" style="width:100%">Continue with Google</button>
         </div>
       </div>
@@ -647,35 +621,7 @@
     </div>
   </div>
 
-  <!-- Settings Modal -->
-  <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h2 id="settings-title">AI Model &amp; Endpoint</h2>
-        <button type="button" id="close-settings-btn" class="icon-btn" aria-label="Close">✕</button>
-      </div>
-      <form id="settings-form">
-        <div class="field">
-          <label for="setting-model">Gemini Model</label>
-          <select id="setting-model">
-            <option value="gemini-3.8-flash">gemini-3.8-flash (Recommended for PDFs, Simulators &amp; Malayalam)</option>
-            <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Ultra Fast)</option>
-            <option value="gemini-4-hydrogen">gemini-4-hydrogen (Complex Reasoning)</option>
-          </select>
-        </div>
-        <div class="field mt-md">
-          <label for="setting-function-url">Worker Endpoint Override (Optional)</label>
-          <input id="setting-function-url" type="text" placeholder="Uses firebase-config.js by default" />
-        </div>
-        <div class="modal-actions">
-          <button type="button" id="reset-settings-btn" class="btn btn-outline">Reset</button>
-          <button type="submit" class="btn btn-primary">Save</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
-  <script type="module" src="app.js?v=3"></script>
+  <script type="module" src="app.js?v=4"></script>
 </body>
 </html>
