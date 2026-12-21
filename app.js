@@ -1372,11 +1372,25 @@ async function handleTextbookSubmit(e) {
       statusEl.textContent = `Compressing ${files.length} image(s)...`;
       parts = await Promise.all(files.map((f) => compressImageFileToPart(f)));
     }
+    const unitQuery = $("#tb-pdf-unit-query").value.trim();
+    const unitFocusRule =
+      sourceType === "pdf" && pdfMode === "unit" && unitQuery
+        ? `Target Concerned Unit: "${unitQuery}". Focus strictly on extracting ONLY "${unitQuery}" (do not include unrelated adjacent units) and extract ALL of its Learning Outcomes (LOs) & Concept Outcomes (COs) clearly.`
+        : "Extract EVERY Unit/Chapter found in the uploaded pages and ALL of its LOs & COs clearly.";
+
     statusEl.textContent = "Extracting Units & all COs...";
     const extracted = await callBackend({
       taskType: "accurate",
-      systemPrompt: "Extract EVERY Unit/Chapter, summary, key_concepts, and ALL COs per unit (3-6 measurable COs per unit, e.g. 'CO1: ...').",
-      parts: [{ text: `Title: ${title}\nClass: ${ctx.classLevel}\nSubject: ${ctx.subject}\nMedium: ${ctx.medium}\n${extraNotes ? `Notes: ${extraNotes}\n` : ""}Extract Units & COs.` }, ...parts],
+      systemPrompt:
+        `You are an expert SCERT/NCERT curriculum analyzer. ${unitFocusRule} ` +
+        "Provide a thorough unit summary, key_concepts, and all specific measurable COs/LOs (e.g. 'CO1: ...').",
+      parts: [{
+        text:
+          `Title: ${title}\nClass: ${ctx.classLevel}\nSubject: ${ctx.subject}\nMedium: ${ctx.medium}\n` +
+          (sourceType === "pdf" && pdfMode === "unit" && unitQuery ? `Concerned Unit Selected: ${unitQuery}\n` : "") +
+          (extraNotes ? `Extra Syllabus Notes: ${extraNotes}\n` : "") +
+          "Extract the concerned Unit(s) and all LOs & COs clearly."
+      }, ...parts],
       responseSchema: TEXTBOOK_SCHEMA
     });
     if (!extracted.units?.length) throw new Error("No units detected.");
@@ -1815,9 +1829,15 @@ function init() {
 
   $$(".tb-note-chip").forEach((chip) => {
     chip.addEventListener("click", () => {
-      const note = chip.dataset.note || "";
+      const baseNote = (chip.dataset.note || "")
+        .replace(/from this unit\.?$/i, "")
+        .replace(/\.$/, "")
+        .trim();
+      const unitVal = $("#tb-pdf-unit-query").value.trim();
+      const suffix = unitVal ? `from the concerned unit (${unitVal}).` : "from the concerned unit.";
+      const fullNote = `${baseNote} ${suffix}`;
       const area = $("#tb-notes");
-      area.value = area.value.trim() ? `${area.value.trim()}\n${note}` : note;
+      area.value = area.value.trim() ? `${area.value.trim()}\n${fullNote}` : fullNote;
       chip.classList.add("active");
     });
   });
