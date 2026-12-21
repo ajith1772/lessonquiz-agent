@@ -571,7 +571,9 @@ function matchesConcerned(itemMetaOrBook) {
 async function fetchCollection(colName) {
   if (!db) return [];
   const snap = await getDocs(query(collection(db, colName), orderBy("createdAt", "desc")));
-  const items = []; snap.forEach((d) => items.push(d.data())); return items;
+  const items = [];
+  snap.forEach((d) => items.push({ ...d.data(), _docId: d.id }));
+  return items;
 }
 
 async function loadAllSharedCollections() {
@@ -589,11 +591,19 @@ function renderAllLists() {
 }
 
 async function adminDeleteSharedItem(colName, itemId) {
-  if (!state.isAdmin) return;
+  if (!state.isAdmin) {
+    showToast("Only Admin can delete shared items.");
+    return;
+  }
   if (!confirm("Admin Delete: Permanently delete this item for all users?")) return;
-  await deleteDoc(doc(db, colName, itemId));
-  await Promise.all([loadAllSharedCollections(), loadPortalStatsAndPublicShowcase()]);
-  showToast("Deleted by Admin.");
+  try {
+    await deleteDoc(doc(db, colName, itemId));
+    await Promise.all([loadAllSharedCollections(), loadPortalStatsAndPublicShowcase()]);
+    showToast("Deleted by Admin.");
+  } catch (err) {
+    showToast(`Delete failed: ${err.message}`);
+    console.error("Admin delete error:", err);
+  }
 }
 
 async function loadSavedItems() {
@@ -823,6 +833,8 @@ function populateMicroPlanUnits() {
   if (!book) {
     uGrp.classList.add("hidden"); $("#mp-co-group").classList.add("hidden");
     $("#mp-co-progress").textContent = "Manual Mode";
+    $("#mp-topic-suggestions").innerHTML = "";
+    updateSaveUnitPlanButton();
     return;
   }
   uGrp.classList.remove("hidden");
@@ -836,13 +848,75 @@ function populateMicroPlanUnits() {
   populateMicroPlanCos();
 }
 
+function getSelectedMicroCos() {
+  return $$("#mp-co-list .mp-co-cb:checked").map((cb) => cb.value);
+}
+
+function updateTopicSuggestionsFromSelectedCos() {
+  const box = $("#mp-topic-suggestions");
+  box.innerHTML = "";
+  const book = state.textbooks.find((b) => b.id === $("#mp-book-select").value);
+  const unit = book ? book.units[Number($("#mp-unit-select").value)] : null;
+  const selectedCos = getSelectedMicroCos();
+  if (!selectedCos.length) return;
+
+  const suggestions = new Set();
+  selectedCos.forEach((co) => {
+    const cleaned = co.replace(/^CO\s*\d+\s*[:.\-–]?\s*/i, "").trim();
+    const shortPhrase = cleaned.split(/[.;,]/)[0].trim().slice(0, 65);
+    if (shortPhrase) suggestions.add(shortPhrase);
+  });
+
+  if (unit?.key_concepts?.length) {
+    const coWords = selectedCos.join(" ").toLowerCase();
+    const matched = unit.key_concepts.filter((kc) =>
+      kc.toLowerCase().split(/\s+/).some((w) => w.length > 3 && coWords.includes(w))
+    );
+    (matched.length ? matched : unit.key_concepts).slice(0, 3).forEach((kc) => suggestions.add(kc));
+  }
+
+  Array.from(suggestions).slice(0, 4).forEach((text) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "focus-chip";
+    btn.textContent = `💡 ${text}`;
+    btn.addEventListener("click", () => {
+      $("#lesson-manual-topic").value = text;
+      $$("#mp-topic-suggestions .focus-chip").forEach((c) => c.classList.remove("active"));
+      btn.classList.add("active");
+    });
+    box.appendChild(btn);
+  });
+}
+
+function updateSaveUnitPlanButton() {
+  const saveBtn = $("#save-unit-plan-btn");
+  if (!saveBtn) return;
+  const book = state.textbooks.find((b) => b.id === $("#mp-book-select").value);
+  const unit = book ? book.units[Number($("#mp-unit-select").value)] : null;
+
+  if (book && unit) {
+    const key = getCurrentUnitKey();
+    const usedSet = state.mpUsedCoMap[key] || new Set();
+    const totalCos = (unit.cos || []).length;
+    const allDone = totalCos > 0 && usedSet.size >= totalCos;
+    saveBtn.disabled = !allDone;
+    saveBtn.textContent = allDone
+      ? "📚 Save Combined Unit Plan"
+      : `📚 Save Combined Unit Plan (${usedSet.size}/${totalCos} COs)`;
+  } else {
+    saveBtn.disabled = state.mpUnitPlans.length === 0;
+    saveBtn.textContent = "📚 Save Combined Unit Plan";
+  }
+}
+
 function populateMicroPlanCos() {
   const book = state.textbooks.find((b) => b.id === $("#mp-book-select").value);
-  const cGrp = $("#mp-co-group"), cSel = $("#mp-co-select"), prog = $("#mp-co-progress");
-  if (!book) { cGrp.classList.add("hidden"); return; }
+  const cGrp = $("#mp-co-group"), cList = $("#mp-co-list"), prog = $("#mp-co-progress");
+  if (!book) { cGrp.classList.add("hidden"); updateSaveUnitPlanButton(); return; }
 
   const unit = book.units[Number($("#mp-unit-select").value)];
-  if (!unit) { cGrp.classList.add("hidden"); return; }
+  if (!unit) { cGrp.classList.add("hidden"); updateSaveUnitPlanButton(); return; }
 
   const key = getCurrentUnitKey();
   const usedSet = state.mpUsedCoMap[key] || new Set();
@@ -850,46 +924,83 @@ function populateMicroPlanCos() {
   const remaining = allCos.filter((co) => !usedSet.has(co));
 
   cGrp.classList.remove("hidden");
-  cSel.innerHTML = "";
-  remaining.forEach((co, i) => {
-    const o = document.createElement("option");
-    o.value = co; o.textContent = co;
-    if (i === 0) o.selected = true; // Default select 1 CO for accuracy & depth
-    cSel.appendChild(o);
-  });
+  cList.innerHTML = "";
+
+  if (remaining.length === 0 && allCos.length > 0) {
+    cList.innerHTML = `<p class="muted" style="margin:4px">All COs in this Unit completed! Click <strong>Save Combined Unit Plan</strong>.</p>`;
+  } else {
+    remaining.forEach((co, i) => {
+      const row = document.createElement("div");
+      row.className = "co-check-row";
+      row.innerHTML = `
+        <label class="co-check-label">
+          <input type="checkbox" class="mp-co-cb" value="${escapeHtml(co)}" ${i === 0 ? "checked" : ""} />
+          <span>${escapeHtml(co)}</span>
+        </label>
+        <button type="button" class="co-copy-btn" title="Copy CO" aria-label="Copy CO">📋</button>
+      `;
+      row.querySelector(".mp-co-cb").addEventListener("change", updateTopicSuggestionsFromSelectedCos);
+      row.querySelector(".co-copy-btn").addEventListener("click", async () => {
+        await copyText(co);
+        showToast("CO copied!");
+      });
+      cList.appendChild(row);
+    });
+  }
 
   prog.textContent = `${usedSet.size}/${allCos.length} COs Done`;
-  if (remaining.length === 0 && allCos.length > 0) {
-    cSel.innerHTML = `<option disabled>All COs in this Unit completed! Save Unit Plan →</option>`;
-    showToast("All COs in this Unit have Micro Plans! Click Save Combined Unit Plan.");
-  }
+  updateTopicSuggestionsFromSelectedCos();
+  updateSaveUnitPlanButton();
 }
 
 const MICRO_SCHEMA = {
   type: "OBJECT",
   properties: {
-    title: { type: "STRING" }, mapped_cos: { type: "ARRAY", items: { type: "STRING" } },
+    title: { type: "STRING" },
+    mapped_cos: { type: "ARRAY", items: { type: "STRING" } },
     learning_objectives: { type: "ARRAY", items: { type: "STRING" } },
-    warm_up: { type: "OBJECT", properties: { duration_mins: { type: "INTEGER" }, activity: { type: "STRING" } }, required: ["duration_mins", "activity"] },
+    warm_up: {
+      type: "OBJECT",
+      properties: { duration_mins: { type: "INTEGER" }, activity: { type: "STRING" } },
+      required: ["duration_mins", "activity"]
+    },
     teaching_manual_steps: {
       type: "ARRAY",
       items: {
         type: "OBJECT",
-        properties: { step_title: { type: "STRING" }, duration_mins: { type: "INTEGER" }, teacher_activity: { type: "STRING" }, student_activity: { type: "STRING" }, blackboard_or_tlm: { type: "STRING" } },
-        required: ["step_title", "duration_mins", "teacher_activity", "student_activity", "blackboard_or_tlm"]
+        properties: {
+          step_title: { type: "STRING" },
+          duration_mins: { type: "INTEGER" },
+          teacher_activity: { type: "STRING" },
+          student_activity: { type: "STRING" },
+          expected_response: { type: "STRING" },
+          blackboard_or_tlm: { type: "STRING" }
+        },
+        required: ["step_title", "duration_mins", "teacher_activity", "student_activity", "expected_response", "blackboard_or_tlm"]
       }
     },
-    exit_ticket: { type: "ARRAY", items: { type: "OBJECT", properties: { question: { type: "STRING" }, answer: { type: "STRING" } }, required: ["question", "answer"] } },
+    cwsn_support: { type: "STRING" },
+    exit_ticket: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: { question: { type: "STRING" }, answer: { type: "STRING" } },
+        required: ["question", "answer"]
+      }
+    },
     homework: { type: "STRING" }
   },
-  required: ["title", "mapped_cos", "learning_objectives", "warm_up", "teaching_manual_steps", "exit_ticket", "homework"]
+  required: ["title", "mapped_cos", "learning_objectives", "warm_up", "teaching_manual_steps", "cwsn_support", "exit_ticket", "homework"]
 };
 
 async function generateMicroPlanForParams({ book, unit, selectedCos, dayLabel, duration, focusTopic, resources, mediaAttachments }) {
   const ctx = getActiveContext();
   const res = await callBackend({
     taskType: ctx.medium === "English" ? "fast" : "accurate",
-    systemPrompt: "Create an ultra-focused, deeply pedagogical Micro Lesson Plan & Teaching Manual specifically for the selected CO(s) in the requested Class, Subject, and Medium.",
+    systemPrompt:
+      "Create a deeply pedagogical Micro Lesson Plan & Teaching Manual for the selected CO(s). " +
+      "For each teaching_manual_step include teacher_activity, student_activity, and expected_response (expected student responses/answers). " +
+      "Also provide practical, inclusive cwsn_support strategies exclusively for CWSN and backward/slow learners.",
     parts: [{
       text: `Class: ${ctx.classLevel}\nSubject: ${ctx.subject}\nMedium: ${ctx.medium}\nDay: ${dayLabel}\nDuration: ${duration} mins\nResources: ${resources}\nTopic: ${focusTopic}\n` +
         (unit ? `\nUnit ${unit.unit_number} (${unit.unit_title}): ${unit.summary}\nTarget CO(s):\n${selectedCos.join("\n")}` : "")
@@ -897,9 +1008,7 @@ async function generateMicroPlanForParams({ book, unit, selectedCos, dayLabel, d
     responseSchema: MICRO_SCHEMA
   });
 
-  // Save only cloud-safe media (links & compressed images) inside Firestore-bound object, keep local files playable now
   const cloudSafeMedia = mediaAttachments.filter((m) => !m.isLocalFile);
-
   return {
     id: `mp_${Date.now()}`,
     createdAt: new Date().toISOString(),
@@ -921,11 +1030,11 @@ async function handleMicroPlanSubmit(e) {
 
   const book = state.textbooks.find((b) => b.id === $("#mp-book-select").value) || null;
   const unit = book ? book.units[Number($("#mp-unit-select").value)] : null;
-  const selectedCos = Array.from($("#mp-co-select").selectedOptions).map((o) => o.value).filter(Boolean);
+  const selectedCos = getSelectedMicroCos();
   const focusTopic = $("#lesson-manual-topic").value.trim() || (selectedCos[0] || unit?.unit_title || "");
 
   if (!book && !focusTopic) { errBox.textContent = "Select a Textbook/CO or enter a Focus Topic."; errBox.classList.remove("hidden"); return; }
-  if (book && unit?.cos?.length && !selectedCos.length) { errBox.textContent = "Select at least one CO from the list."; errBox.classList.remove("hidden"); return; }
+  if (book && unit?.cos?.length && !selectedCos.length) { errBox.textContent = "Check at least one CO."; errBox.classList.remove("hidden"); return; }
 
   const btn = $("#lesson-submit-btn"); btn.disabled = true; btn.textContent = "Generating Micro Plan...";
   try {
@@ -938,17 +1047,17 @@ async function handleMicroPlanSubmit(e) {
       mediaAttachments: [...state.mpPendingMedia]
     });
 
-    // Hide completed CO(s) from remaining list
     const key = getCurrentUnitKey();
     if (!state.mpUsedCoMap[key]) state.mpUsedCoMap[key] = new Set();
     selectedCos.forEach((c) => state.mpUsedCoMap[key].add(c));
 
     state.mpUnitPlans.push(mp);
     state.mpPendingMedia = [];
+    $("#lesson-manual-topic").value = "";
     renderMediaQueueChips();
     populateMicroPlanCos();
     renderMicroPlansWorkspace();
-    showToast("Micro Plan generated! CO moved to completed.");
+    showToast("Micro Plan generated! CO hidden from remaining list.");
   } catch (err) {
     errBox.textContent = err.message; errBox.classList.remove("hidden");
   } finally {
@@ -961,7 +1070,11 @@ function renderMicroPlanHtml(mp, idx, withActions = true) {
   const stepsHtml = (plan.teaching_manual_steps || []).map((s, i) => `
     <div class="lesson-step-card">
       <div class="lesson-section-header"><strong>Step ${i + 1}: ${escapeHtml(s.step_title)}</strong><span class="tangerine-badge">${escapeHtml(s.duration_mins)}m</span></div>
-      <div class="lesson-step-grid"><div><strong>Teacher:</strong> ${escapeHtml(s.teacher_activity)}</div><div><strong>Student:</strong> ${escapeHtml(s.student_activity)}</div></div>
+      <div class="lesson-step-grid-3">
+        <div class="step-col-box"><strong>Teacher</strong><br/>${escapeHtml(s.teacher_activity)}</div>
+        <div class="step-col-box"><strong>Student</strong><br/>${escapeHtml(s.student_activity)}</div>
+        <div class="step-col-box"><strong>Response</strong><br/>${escapeHtml(s.expected_response || "—")}</div>
+      </div>
       <small class="muted">TLM/Board: ${escapeHtml(s.blackboard_or_tlm)}</small>
     </div>`).join("");
 
@@ -973,21 +1086,26 @@ function renderMicroPlanHtml(mp, idx, withActions = true) {
           <p class="muted">Class ${escapeHtml(meta.classLevel)} • ${escapeHtml(meta.subject)} • ${escapeHtml(meta.duration)} mins • ${escapeHtml(mp.unitLabel || "Manual")}</p>
         </div>
         ${withActions ? `<div class="action-bar no-print">
-          <button type="button" class="btn btn-outline btn-sm mp-edit-btn">✏️ Edit</button>
-          <button type="button" class="btn btn-outline btn-sm mp-regen-btn">🔄 Regenerate</button>
-          <button type="button" class="btn btn-outline btn-sm mp-save-btn">🔖 Save</button>
-          <button type="button" class="btn btn-tangerine btn-sm mp-share-btn">🌐 Share</button>
+          <button type="button" class="icon-btn sm mp-edit-btn" title="Edit" aria-label="Edit">✏️</button>
+          <button type="button" class="icon-btn sm mp-regen-btn" title="Regenerate" aria-label="Regenerate">🔄</button>
+          <button type="button" class="icon-btn sm mp-save-btn" title="Save" aria-label="Save">🔖</button>
+          <button type="button" class="icon-btn sm mp-share-btn" title="Share to All" aria-label="Share">🌐</button>
         </div>` : ""}
       </div>
       <div class="lesson-section"><h4>Target CO(s)</h4><ul>${(plan.mapped_cos || mp.selectedCos || []).map((c) => `<li>${escapeHtml(c)}</li>`).join("")}</ul></div>
       <div class="lesson-section"><h4>Objectives</h4><ul>${(plan.learning_objectives || []).map((o) => `<li>${escapeHtml(o)}</li>`).join("")}</ul></div>
       <div class="lesson-section"><div class="lesson-section-header"><h4>Warm-Up</h4><span class="tangerine-badge">${escapeHtml(plan.warm_up?.duration_mins)}m</span></div><p>${escapeHtml(plan.warm_up?.activity)}</p></div>
       <div class="lesson-section"><h4>Teaching Manual Steps</h4>${stepsHtml}</div>
+      <div class="cwsn-box">
+        <h4>♿ CWSN &amp; Backward Students Support</h4>
+        <p style="margin:0">${escapeHtml(plan.cwsn_support || "Provide simplified visual cues, guided peer pairing, and extra response time.")}</p>
+      </div>
       <div class="lesson-section"><h4>Exit Ticket</h4><ol>${(plan.exit_ticket || []).map((q) => `<li>${escapeHtml(q.question)} <span class="muted">(${escapeHtml(q.answer)})</span></li>`).join("")}</ol></div>
       <div class="lesson-section"><h4>Homework</h4><p>${escapeHtml(plan.homework)}</p></div>
       <div class="mp-edit-panel hidden no-print mt-md" style="border-top:1px dashed var(--border);padding-top:12px">
         <div class="field"><label>Edit Title</label><input type="text" class="mp-edit-title" value="${escapeHtml(plan.title)}"/></div>
         <div class="field mt-sm"><label>Edit Warm-Up</label><textarea class="mp-edit-warmup">${escapeHtml(plan.warm_up?.activity || "")}</textarea></div>
+        <div class="field mt-sm"><label>Edit CWSN &amp; Backward Support</label><textarea class="mp-edit-cwsn">${escapeHtml(plan.cwsn_support || "")}</textarea></div>
         <div class="field mt-sm"><label>Edit Homework</label><textarea class="mp-edit-hw">${escapeHtml(plan.homework || "")}</textarea></div>
         <button type="button" class="btn btn-primary btn-sm mt-sm mp-save-edit-btn">Save Edits</button>
       </div>
@@ -996,13 +1114,15 @@ function renderMicroPlanHtml(mp, idx, withActions = true) {
 
 function renderMicroPlansWorkspace() {
   const ws = $("#mp-unit-workspace");
-  if (!state.mpUnitPlans.length) { ws.classList.add("hidden"); return; }
+  if (!state.mpUnitPlans.length) { ws.classList.add("hidden"); updateSaveUnitPlanButton(); return; }
   ws.classList.remove("hidden");
 
   const latest = state.mpUnitPlans[state.mpUnitPlans.length - 1];
   renderCustomMediaPlayers(latest.liveMedia || latest.media || []);
 
   $("#mp-unit-progress-badge").textContent = `${state.mpUnitPlans.length} Micro Plan${state.mpUnitPlans.length === 1 ? "" : "s"}`;
+  updateSaveUnitPlanButton();
+
   const list = $("#mp-microplans-list");
   list.innerHTML = state.mpUnitPlans.map((mp, idx) => renderMicroPlanHtml(mp, idx, true)).join("");
 
@@ -1016,13 +1136,14 @@ function renderMicroPlansWorkspace() {
     card.querySelector(".mp-save-edit-btn").addEventListener("click", () => {
       mp.plan.title = card.querySelector(".mp-edit-title").value.trim() || mp.plan.title;
       mp.plan.warm_up.activity = card.querySelector(".mp-edit-warmup").value.trim();
+      mp.plan.cwsn_support = card.querySelector(".mp-edit-cwsn").value.trim();
       mp.plan.homework = card.querySelector(".mp-edit-hw").value.trim();
       renderMicroPlansWorkspace();
       showToast("Micro Plan updated!");
     });
     card.querySelector(".mp-regen-btn").addEventListener("click", async () => {
       const btn = card.querySelector(".mp-regen-btn");
-      btn.disabled = true; btn.textContent = "Regenerating...";
+      btn.disabled = true; btn.textContent = "⏳";
       try {
         const book = state.textbooks.find((b) => b.id === mp.meta.bookId) || null;
         const unit = book?.units?.find((u) => `Unit ${u.unit_number}: ${u.unit_title}` === mp.unitLabel) || null;
@@ -1033,7 +1154,10 @@ function renderMicroPlansWorkspace() {
         state.mpUnitPlans[idx] = regen;
         renderMicroPlansWorkspace();
         showToast("Micro Plan regenerated!");
-      } catch (err) { showToast(err.message); btn.disabled = false; btn.textContent = "🔄 Regenerate"; }
+      } catch (err) {
+        showToast(err.message);
+        btn.disabled = false; btn.textContent = "🔄";
+      }
     });
     card.querySelector(".mp-save-btn").addEventListener("click", () => {
       saveToPersonalLibrary("lesson", `${mp.meta.dayLabel}: ${mp.plan.title}`, { ...mp, liveMedia: [] });
@@ -1083,17 +1207,19 @@ function renderSharedLessons() {
   const list = $("#shared-lessons-list"); list.innerHTML = filtered.length ? "" : `<p class="muted">No shared Micro/Unit Plans match your Class & Subject.</p>`;
   filtered.forEach((item) => {
     const title = item.isUnitPlan ? item.title : `${item.meta.dayLabel}: ${item.plan?.title || ""}`;
+    const docId = item._docId || item.id;
     const el = document.createElement("div"); el.className = "library-item";
     el.innerHTML = `
       <div><span class="${item.isUnitPlan ? "tangerine-badge" : "green-badge"}">${item.isUnitPlan ? "Unit Plan" : "Micro Plan"}</span>
       <strong style="margin-left:6px">${escapeHtml(title)}</strong>
       <div class="muted mt-sm">Class ${escapeHtml(item.meta.classLevel)} • ${escapeHtml(item.meta.subject)} • By ${escapeHtml(item.authorName)}</div></div>
-      <div class="library-item-actions"><button type="button" class="btn btn-primary btn-sm open-btn">Open</button>${state.isAdmin ? `<button type="button" class="btn btn-danger btn-sm admin-del-btn">🗑️</button>` : ""}</div>`;
+      <div class="library-item-actions"><button type="button" class="btn btn-primary btn-sm open-btn">Open</button>${state.isAdmin ? `<button type="button" class="btn btn-danger btn-sm admin-del-btn" title="Delete">🗑️</button>` : ""}</div>`;
     el.querySelector(".open-btn").addEventListener("click", () => {
       if (item.isUnitPlan) renderCombinedUnitPlan(item, true);
       else { state.mpUnitPlans = [item]; renderMicroPlansWorkspace(); }
     });
-    const d = el.querySelector(".admin-del-btn"); if (d) d.addEventListener("click", () => adminDeleteSharedItem("shared_lessons", item.id));
+    const d = el.querySelector(".admin-del-btn");
+    if (d) d.addEventListener("click", () => adminDeleteSharedItem("shared_lessons", docId));
     list.appendChild(el);
   });
 }
