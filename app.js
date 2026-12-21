@@ -101,25 +101,34 @@ function initFirebase() {
     return;
   }
 
-  const app = initializeApp(firebaseConfig);
-  auth = getAuth(app);
-  db = getFirestore(app);
+  try {
+    const app = initializeApp(firebaseConfig);
+    auth = getAuth(app);
+    db = getFirestore(app);
 
-  onAuthStateChanged(auth, async (user) => {
-    if (!user) {
-      try {
-        await signInAnonymously(auth);
-      } catch (e) {
-        console.warn("Anonymous auth skipped:", e.message);
+    onAuthStateChanged(auth, async (user) => {
+      if (!user) {
+        try {
+          await signInAnonymously(auth);
+        } catch (e) {
+          console.warn("Anonymous auth skipped:", e.message);
+        }
+        return;
       }
-      return;
-    }
 
-    state.user = user;
-    await loadUserProfile();
-    updateAuthHeader();
-    await loadAllSharedCollections();
-  });
+      state.user = user;
+      await loadUserProfile();
+      updateAuthHeader();
+      await loadAllSharedCollections();
+    });
+  } catch (err) {
+    console.error("Firebase init error:", err);
+    const errEl = $("#tb-error");
+    if (errEl) {
+      errEl.textContent = `Firebase Config Error: ${err.message}`;
+      errEl.classList.remove("hidden");
+    }
+  }
 }
 
 async function loadUserProfile() {
@@ -1311,6 +1320,13 @@ function init() {
 
   syncModelPills();
   initFirebase();
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", init);
+} else {
+  init();
+}
 
   // Tabs
   $$(".tab-btn").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
