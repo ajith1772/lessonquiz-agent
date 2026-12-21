@@ -4,13 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>EDuAI — AI Classroom Portal for Teachers and Students</title>
-  <link rel="stylesheet" href="styles.css?v=8" />
+  <link rel="stylesheet" href="styles.css?v=9" />
 </head>
 <body>
   <!-- ==================== LANDING HOME PAGE V3 (EDuAI) ==================== -->
   <section id="landing-view" class="landing-view">
     <div class="landing-container">
-      <!-- Single-Line Top Bar: EDuAI Left | Follow, Sign Up Icon, Sign In Icon Right -->
+      <!-- Top Bar: EDuAI Left | Follow/Following & Sign In Icon Only Right -->
       <header class="home-topbar">
         <div class="home-brand">
           <div class="brand-logo lg">E</div>
@@ -21,16 +21,13 @@
         </div>
 
         <div class="home-top-actions">
-          <button type="button" id="landing-follow-btn" class="follow-pill-btn" title="Follow EDuAI">
+          <button type="button" id="landing-follow-btn" class="follow-pill-btn" title="Follow / Unfollow EDuAI">
             <svg viewBox="0 0 24 24" class="nav-svg"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
-            <span>Follow</span>
+            <span id="landing-follow-text">Follow</span>
           </button>
 
-          <!-- Teacher-Only Icon-Only Sign Up & Sign In -->
+          <!-- Teacher-Only Sign In Icon (No Sign Up) -->
           <div id="teacher-auth-bar" class="icon-only-group">
-            <button type="button" id="open-signup-btn" class="icon-btn circle" title="Teacher Sign Up" aria-label="Teacher Sign Up">
-              <svg viewBox="0 0 24 24" class="nav-svg"><path d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>
-            </button>
             <button type="button" id="open-signin-btn" class="icon-btn circle primary-icon" title="Teacher Sign In" aria-label="Teacher Sign In">
               <svg viewBox="0 0 24 24" class="nav-svg"><path d="M11 7L9.6 8.4l2.6 2.6H2v2h10.2l-2.6 2.6L11 17l5-5-5-5zm9 12h-8v2h8c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2h-8v2h8v14z"/></svg>
             </button>
@@ -40,7 +37,6 @@
         </div>
       </header>
 
-      <!-- Intentional White Space -->
       <div class="landing-spacer" aria-hidden="true"></div>
 
       <!-- Centered Student & Teacher Tabs (No Hover Coloring) -->
@@ -49,9 +45,8 @@
         <button type="button" class="role-tab-btn active" data-role="teachers">Teacher</button>
       </nav>
 
-      <!-- Uses of Portal: Shown Exclusively for the Active Tab (2 per line, No Containers) -->
+      <!-- Uses of Portal: Shown Exclusively for Active Tab -->
       <section class="plain-uses-section" aria-label="Uses of Portal">
-        <!-- FOR STUDENTS TAB ONLY -->
         <div id="students-quotes-block" class="audience-quotes-block hidden">
           <h2 class="audience-heading">For Students</h2>
           <div class="quotes-two-col">
@@ -70,7 +65,6 @@
           </div>
         </div>
 
-        <!-- FOR TEACHERS TAB ONLY -->
         <div id="teachers-quotes-block" class="audience-quotes-block">
           <h2 class="audience-heading">For Teachers</h2>
           <div class="quotes-two-col">
@@ -78,7 +72,7 @@
               “Upload textbooks as PDF or images once to extract every Unit and CO, prepare daily Lesson Plans and Teaching Manuals, build playable Games, Puzzles, Simulators and Worksheets, and generate CO-mapped Exams or Google Sheets Quizzes in seconds.”
             </blockquote>
             <blockquote class="plain-quote">
-              “Personalized Teacher Login &amp; Focus: Sign up once with your Designation, School, multiple Classes, and Subjects so every textbook, plan, and quiz filters automatically to your classroom needs.”
+              “Personalized Teacher Login &amp; Focus: Sign in once and set your Designation, School, multiple Classes, and Subjects so every textbook, plan, and quiz filters automatically to your classroom needs.”
             </blockquote>
             <blockquote class="plain-quote">
               “Ready-to-Use Classroom Facilities: Export quizzes straight to Google Sheets (CSV/TSV), print clean A4 Teaching Manuals &amp; Question Papers, and share lessons to WhatsApp in one tap.”
@@ -90,42 +84,27 @@
         </div>
       </section>
 
-      <!-- Center-Aligned Elegant Black & White Portal Metrics Container -->
+      <!-- Center-Aligned Black & White Metrics Container -->
       <section class="bw-stats-container" aria-label="Portal Statistics">
         <div class="bw-stats-header">
           <span class="bw-kicker">EDuAI LIVE PORTAL METRICS</span>
           <span class="bw-dot-live">LIVE</span>
         </div>
         <div class="bw-stats-grid centered-stats">
-          <div class="bw-stat-cell">
-            <strong id="stat-followers">0</strong>
-            <span>Followers</span>
-          </div>
-          <div class="bw-stat-cell">
-            <strong id="stat-books">0</strong>
-            <span>Textbooks</span>
-          </div>
-          <div class="bw-stat-cell">
-            <strong id="stat-lessons">0</strong>
-            <span>Lesson Plans</span>
-          </div>
-          <div class="bw-stat-cell">
-            <strong id="stat-activities">0</strong>
-            <span>Activities &amp; Labs</span>
-          </div>
-          <div class="bw-stat-cell">
-            <strong id="stat-exams">0</strong>
-            <span>Exams &amp; Quizzes</span>
-          </div>
+          <div class="bw-stat-cell"><strong id="stat-followers">0</strong><span>Followers</span></div>
+          <div class="bw-stat-cell"><strong id="stat-books">0</strong><span>Textbooks</span></div>
+          <div class="bw-stat-cell"><strong id="stat-lessons">0</strong><span>Lesson Plans</span></div>
+          <div class="bw-stat-cell"><strong id="stat-activities">0</strong><span>Activities &amp; Labs</span></div>
+          <div class="bw-stat-cell"><strong id="stat-exams">0</strong><span>Exams &amp; Quizzes</span></div>
         </div>
       </section>
 
-      <!-- ==================== CATEGORIZED PORTAL SHOWCASE (AFTER METRICS) ==================== -->
+      <!-- Categorized Portal Showcase (Below Metrics) -->
       <section class="home-showcase" aria-label="Shared Resources">
         <div class="showcase-header">
           <div>
             <h2 id="showcase-title">Teacher Shared Resources</h2>
-            <p class="muted" id="showcase-subtitle">Categorized by Class, Medium &amp; Subject — generated by signed-in teachers.</p>
+            <p class="muted" id="showcase-subtitle">Categorized by Class, Medium &amp; Subject — generated by signed-in users.</p>
           </div>
           <div id="showcase-category-pills" class="chip-select-list"></div>
         </div>
@@ -174,28 +153,94 @@
     </div>
   </div>
 
-  <!-- ==================== TEACHER SIGN UP POPUP (NO PASSWORD, SIGN UP + GOOGLE) ==================== -->
-  <div id="signup-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="signup-title">
+  <!-- ==================== TEACHER SIGN IN POPUP (EMAIL/PASSWORD + GOOGLE ONLY) ==================== -->
+  <div id="signin-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="signin-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="signin-title">Teacher Sign In</h2>
+        <button type="button" id="close-signin-btn" class="icon-btn sm" aria-label="Close">✕</button>
+      </div>
+      <p class="muted">Sign in with your Email &amp; Password or continue with Google.</p>
+
+      <form id="signin-form" novalidate>
+        <div class="field">
+          <label for="si-email">Email Address</label>
+          <input id="si-email" type="email" placeholder="teacher@school.edu" autocomplete="email" required />
+        </div>
+        <div class="field mt-sm">
+          <label for="si-password">Password</label>
+          <div class="password-wrap">
+            <input id="si-password" type="password" minlength="6" placeholder="••••••••" autocomplete="current-password" required />
+            <button type="button" id="si-toggle-pass-btn" class="pass-eye-btn" aria-label="Show or hide password" title="Show / Hide Password">👁️</button>
+          </div>
+        </div>
+
+        <div id="si-error" class="error-banner hidden mt-sm" role="alert"></div>
+
+        <div class="auth-btn-stack mt-md">
+          <button type="submit" id="si-submit-btn" class="btn btn-primary">Sign In with Email</button>
+          <button type="button" id="si-create-email-btn" class="btn btn-outline btn-sm">First time with Email? Create Password Login</button>
+          <div class="or-divider"><span>OR</span></div>
+          <button type="button" id="si-google-btn" class="btn btn-outline">
+            <svg viewBox="0 0 24 24" class="nav-svg"><path d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81z"/></svg>
+            <span>Continue with Google</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== FIRST-TIME & EDITABLE USER PROFILE MODAL ==================== -->
+  <div id="profile-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
     <div class="modal-card modal-wide">
       <div class="modal-header">
-        <h2 id="signup-title">Teacher Sign Up</h2>
-        <button type="button" id="close-signup-btn" class="icon-btn sm" aria-label="Close">✕</button>
+        <div>
+          <h2 id="profile-modal-title">Complete Your Teacher Profile</h2>
+          <p class="muted" id="profile-modal-sub">Required once on first sign-in before entering the portal.</p>
+        </div>
+        <button type="button" id="close-profile-btn" class="icon-btn sm hidden" aria-label="Close">✕</button>
       </div>
-      <p class="muted">Complete Sign Up first to enable Sign In with Google.</p>
 
-      <form id="signup-form" novalidate>
-        <div class="form-grid-2">
+      <form id="profile-form" novalidate>
+        <!-- Photo Upload: Camera, Files, or Link -->
+        <div class="profile-photo-box">
+          <div class="avatar-preview-wrap">
+            <img id="pf-avatar-preview" class="avatar-img hidden" alt="Profile Photo" />
+            <div id="pf-avatar-fallback" class="avatar-fallback">T</div>
+          </div>
+          <div class="photo-controls">
+            <label style="font-size:0.84rem;font-weight:600;display:block;margin-bottom:6px">Profile Photo</label>
+            <div class="action-bar">
+              <button type="button" id="pf-camera-btn" class="btn btn-outline btn-sm">📷 Camera</button>
+              <button type="button" id="pf-files-btn" class="btn btn-outline btn-sm">📁 Files</button>
+              <button type="button" id="pf-link-toggle-btn" class="btn btn-outline btn-sm">🔗 Link</button>
+              <button type="button" id="pf-remove-photo-btn" class="btn btn-danger btn-sm hidden">✕ Remove</button>
+            </div>
+            <input id="pf-camera-input" type="file" accept="image/*" capture="user" class="hidden" />
+            <input id="pf-files-input" type="file" accept="image/*" class="hidden" />
+            <div id="pf-link-row" class="link-input-row hidden mt-sm">
+              <input id="pf-photo-link" type="url" placeholder="https://example.com/photo.jpg" />
+              <button type="button" id="pf-apply-link-btn" class="btn btn-primary btn-sm">Apply</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-grid-2 mt-md">
           <div class="field">
-            <label for="su-name">Full Name</label>
-            <input id="su-name" type="text" placeholder="e.g., Anitha Menon" required />
+            <label for="pf-name">Full Name</label>
+            <input id="pf-name" type="text" placeholder="e.g., Anitha Menon" required />
           </div>
           <div class="field">
-            <label for="su-email">Email Address</label>
-            <input id="su-email" type="email" placeholder="teacher@school.edu" required />
+            <label for="pf-mobile">10-Digit Mobile No</label>
+            <input id="pf-mobile" type="tel" maxlength="10" inputmode="numeric" pattern="[0-9]{10}" placeholder="9876543210" required />
           </div>
           <div class="field">
-            <label for="su-designation">Designation</label>
-            <select id="su-designation" required>
+            <label for="pf-email">Email (Locked to Signed-In Account)</label>
+            <input id="pf-email" type="email" readonly disabled />
+          </div>
+          <div class="field">
+            <label for="pf-designation">Designation</label>
+            <select id="pf-designation" required>
               <option value="">-- Select Designation --</option>
               <option value="LPST">LPST (Lower Primary)</option>
               <option value="UPST">UPST (Upper Primary)</option>
@@ -206,12 +251,12 @@
             </select>
           </div>
           <div class="field">
-            <label for="su-school">School Name</label>
-            <input id="su-school" type="text" placeholder="e.g., GHSS Thrissur" required />
+            <label for="pf-school">School</label>
+            <input id="pf-school" type="text" placeholder="e.g., GHSS Thrissur" required />
           </div>
           <div class="field">
-            <label for="su-medium">Preferred Medium</label>
-            <select id="su-medium" required>
+            <label for="pf-medium">Preferred Medium</label>
+            <select id="pf-medium" required>
               <option value="English">English</option>
               <option value="Malayalam">Malayalam (മലയാളം)</option>
               <option value="Bilingual">Bilingual</option>
@@ -221,43 +266,19 @@
 
         <div class="field mt-sm">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-            <label>Classes &amp; Subjects Taught</label>
-            <button type="button" id="su-add-pair-btn" class="btn btn-outline btn-sm">+ Add More Class &amp; Subject</button>
+            <label>Classes &amp; Subjects</label>
+            <button type="button" id="pf-add-pair-btn" class="btn btn-outline btn-sm">+ Add More Class &amp; Subject</button>
           </div>
-          <div id="su-pairs-container" class="pairs-stack"></div>
+          <div id="pf-pairs-container" class="pairs-stack"></div>
         </div>
 
-        <div id="su-success" class="info-banner hidden mt-sm"></div>
-        <div id="su-error" class="error-banner hidden mt-sm" role="alert"></div>
+        <div id="pf-error" class="error-banner hidden mt-sm" role="alert"></div>
 
-        <div class="auth-btn-stack mt-md">
-          <button type="submit" id="su-submit-btn" class="btn btn-primary">Sign Up</button>
-          <button type="button" id="su-google-btn" class="btn btn-outline" disabled title="Complete Sign Up first">
-            <svg viewBox="0 0 24 24" class="nav-svg"><path d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81z"/></svg>
-            <span>Google</span>
-          </button>
+        <div class="modal-actions">
+          <button type="button" id="pf-signout-btn" class="btn btn-danger btn-sm">Sign Out</button>
+          <button type="submit" id="pf-submit-btn" class="btn btn-primary" style="flex:1">Save Profile &amp; Enter Portal →</button>
         </div>
       </form>
-    </div>
-  </div>
-
-  <!-- ==================== TEACHER SIGN IN POPUP (GOOGLE AFTER SIGN UP) ==================== -->
-  <div id="signin-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="signin-title">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h2 id="signin-title">Teacher Sign In</h2>
-        <button type="button" id="close-signin-btn" class="icon-btn sm" aria-label="Close">✕</button>
-      </div>
-      <p class="muted">Sign in with your Google account (available after completing Sign Up).</p>
-
-      <div id="si-error" class="error-banner hidden mt-sm" role="alert"></div>
-
-      <div class="auth-btn-stack mt-md">
-        <button type="button" id="si-google-btn" class="btn btn-primary">
-          <svg viewBox="0 0 24 24" class="nav-svg"><path d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81z"/></svg>
-          <span>Sign In with Google</span>
-        </button>
-      </div>
     </div>
   </div>
 
@@ -296,15 +317,21 @@
       </nav>
 
       <div class="sidebar-footer">
-        <button type="button" id="desk-follow-btn" class="btn btn-outline btn-sm" style="width:100%">
-          ⭐ Follow (<span id="desk-followers-count">0</span>)
+        <button type="button" id="desk-follow-btn" class="follow-pill-btn" style="width:100%;justify-content:center">
+          ⭐ <span id="desk-follow-text">Follow</span> (<span id="desk-followers-count">0</span>)
         </button>
         <div class="user-card-mini">
-          <div class="user-row">
-            <strong id="desk-user-name">Teacher</strong>
-            <span id="desk-admin-badge" class="tangerine-badge hidden">ADMIN</span>
+          <div class="user-profile-trigger" id="desk-open-profile-btn" title="Open Profile">
+            <img id="desk-avatar-img" class="mini-avatar hidden" alt="" />
+            <div id="desk-avatar-fallback" class="mini-avatar-fallback">T</div>
+            <div style="min-width:0;flex:1">
+              <div class="user-row">
+                <strong id="desk-user-name" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Teacher</strong>
+                <span id="desk-admin-badge" class="tangerine-badge hidden">ADMIN</span>
+              </div>
+              <small id="desk-user-sub" class="muted" style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></small>
+            </div>
           </div>
-          <small id="desk-user-email" class="muted"></small>
           <div class="sidebar-mini-actions">
             <button type="button" id="desk-theme-btn" class="icon-btn sm" title="Theme">🌙</button>
             <button type="button" id="desk-signout-btn" class="btn btn-danger btn-sm" style="flex:1">Sign Out</button>
@@ -321,7 +348,11 @@
         <span id="mob-admin-badge" class="tangerine-badge hidden">ADMIN</span>
       </div>
       <div class="header-actions">
-        <button type="button" id="mob-follow-btn" class="btn btn-outline btn-sm">⭐ <span id="mob-followers-count">0</span></button>
+        <button type="button" id="mob-follow-btn" class="follow-pill-btn btn-sm">⭐ <span id="mob-followers-count">0</span></button>
+        <button type="button" id="mob-open-profile-btn" class="icon-btn sm" title="Profile" aria-label="Profile">
+          <img id="mob-avatar-img" class="mini-avatar sm hidden" alt="" />
+          <span id="mob-avatar-fallback">👤</span>
+        </button>
         <button type="button" id="mob-theme-btn" class="icon-btn sm" aria-label="Theme">🌙</button>
         <button type="button" id="mob-signout-btn" class="icon-btn sm" title="Sign Out" aria-label="Sign Out">🚪</button>
       </div>
@@ -587,23 +618,21 @@
     </nav>
   </div>
 
-  <!-- SWITCH ACTIVE CLASS / SUBJECT MODAL -->
-  <div id="onboarding-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="onboard-title">
+  <!-- SWITCH ACTIVE CLASS / SUBJECT FOCUS MODAL -->
+  <div id="focus-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="focus-title">
     <div class="modal-card">
       <div class="modal-header">
-        <h2 id="onboard-title">Teaching Focus</h2>
-        <button type="button" id="close-onboarding-btn" class="icon-btn sm" aria-label="Close">✕</button>
+        <h2 id="focus-title">Switch Active Focus</h2>
+        <button type="button" id="close-focus-btn" class="icon-btn sm" aria-label="Close">✕</button>
       </div>
-      <p class="muted">Select from your registered Classes &amp; Subjects or switch focus.</p>
-      <form id="onboarding-form">
-        <div id="onb-registered-chips" class="chip-select-list mb-sm"></div>
-        <div class="field"><label for="onb-name">Your Name</label><input id="onb-name" type="text" required /></div>
-        <div class="field mt-sm"><label for="onb-school">School</label><input id="onb-school" type="text" /></div>
-        <div class="form-grid-2 mt-sm">
-          <div class="field"><label for="onb-class">Active Class</label><select id="onb-class" required><option value="1">Class 1</option><option value="2">Class 2</option><option value="3">Class 3</option><option value="4">Class 4</option><option value="5">Class 5</option><option value="6">Class 6</option><option value="7">Class 7</option><option value="8">Class 8</option><option value="9">Class 9</option><option value="10">Class 10</option><option value="11">Class 11</option><option value="12">Class 12</option></select></div>
-          <div class="field"><label for="onb-medium">Medium</label><select id="onb-medium" required><option value="English">English</option><option value="Malayalam">Malayalam (മലയാളം)</option><option value="Bilingual">Bilingual</option></select></div>
+      <p class="muted">Pick from your registered Classes &amp; Subjects or switch temporarily.</p>
+      <form id="focus-form">
+        <div id="focus-registered-chips" class="chip-select-list mb-sm"></div>
+        <div class="form-grid-2">
+          <div class="field"><label for="foc-class">Active Class</label><select id="foc-class" required><option value="1">Class 1</option><option value="2">Class 2</option><option value="3">Class 3</option><option value="4">Class 4</option><option value="5">Class 5</option><option value="6">Class 6</option><option value="7">Class 7</option><option value="8">Class 8</option><option value="9">Class 9</option><option value="10">Class 10</option><option value="11">Class 11</option><option value="12">Class 12</option></select></div>
+          <div class="field"><label for="foc-medium">Medium</label><select id="foc-medium" required><option value="English">English</option><option value="Malayalam">Malayalam (മലയാളം)</option><option value="Bilingual">Bilingual</option></select></div>
         </div>
-        <div class="field mt-sm"><label for="onb-subject">Active Subject</label><input id="onb-subject" type="text" list="subject-suggestions" required /></div>
+        <div class="field mt-sm"><label for="foc-subject">Active Subject</label><input id="foc-subject" type="text" list="subject-suggestions" required /></div>
         <div class="modal-actions"><button type="submit" class="btn btn-primary" style="width:100%">Apply Focus</button></div>
       </form>
     </div>
@@ -619,6 +648,6 @@
   </datalist>
 
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
-  <script type="module" src="app.js?v=8"></script>
+  <script type="module" src="app.js?v=9"></script>
 </body>
 </html>
