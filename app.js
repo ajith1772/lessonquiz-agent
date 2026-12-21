@@ -1735,18 +1735,33 @@ function init() {
   });
   $("#shared-lessons-search").addEventListener("input", renderSharedLessons);
 
-  // Textbooks
-  $("#tb-source-type").addEventListener("change", () => {
+  // Textbooks (Upgraded Order + Unit-Wise Default + Note Suggestions)
+  const syncTbUploadUI = () => {
     const isPdf = $("#tb-source-type").value === "pdf";
-    $("#tb-pdf-group").classList.toggle("hidden", !isPdf);
-    $("#tb-pdf-mode-group").classList.toggle("hidden", !isPdf);
+    $("#tb-pdf-file-wrap").classList.toggle("hidden", !isPdf);
+    $("#tb-pdf-options-wrap").classList.toggle("hidden", !isPdf);
     $("#tb-images-group").classList.toggle("hidden", isPdf);
-  });
-  $("#tb-pdf-mode").addEventListener("change", () => {
+  };
+  const syncTbPdfModeUI = () => {
     const isUnit = $("#tb-pdf-mode").value === "unit";
-    $("#tb-range-group").classList.toggle("hidden", isUnit);
     $("#tb-unit-group").classList.toggle("hidden", !isUnit);
+    $("#tb-range-group").classList.toggle("hidden", isUnit);
+  };
+
+  $("#tb-source-type").addEventListener("change", syncTbUploadUI);
+  $("#tb-pdf-mode").addEventListener("change", syncTbPdfModeUI);
+  syncTbUploadUI();
+  syncTbPdfModeUI();
+
+  $$(".tb-note-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      const note = chip.dataset.note || "";
+      const area = $("#tb-notes");
+      area.value = area.value.trim() ? `${area.value.trim()}\n${note}` : note;
+      chip.classList.add("active");
+    });
   });
+
   $("#tb-form").addEventListener("submit", handleTextbookSubmit);
   $("#tb-search").addEventListener("input", renderTextbooksList);
   $("#tb-download-btn").addEventListener("click", () => state.selectedTextbook && downloadTextbookSummary(state.selectedTextbook));
