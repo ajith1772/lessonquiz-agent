@@ -5,8 +5,6 @@ import {
   GoogleAuthProvider,
   signInWithPopup,
   signInWithRedirect,
-  createUserWithEmailAndPassword,
-  signInWithEmailAndPassword,
   signOut
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 import {
@@ -26,12 +24,16 @@ import { firebaseConfig, GENERATE_FUNCTION_URL, ADMIN_EMAILS } from "./firebase-
 
 const THEME_KEY = "lessonquiz_theme_v1";
 const FOLLOW_KEY = "eduai_followed_v2";
+const PENDING_SIGNUP_KEY = "eduai_pending_signup_v3";
 
 const state = {
   activeTab: "lesson",
+  homeRole: "teachers", // "students" | "teachers"
+  homeCategory: "all",  // "all" | "lesson" | "activity" | "exam"
+  signupCompleted: false,
+  pendingSignupData: null,
   user: null,
   isAdmin: false,
-  pendingSignupData: null, // Holds Sign-Up profile during Google Sign-Up flow
   profile: {
     name: "",
     designation: "",
@@ -53,7 +55,9 @@ const state = {
   currentLesson: null,
   currentActivity: null,
   currentExam: null,
-  showAllExamAnswers: false
+  showAllExamAnswers: false,
+  publicPreviewItem: null,
+  publicPreviewShowAnswers: false
 };
 
 let auth = null;
@@ -84,7 +88,7 @@ function isUserAdmin(user) {
   return Boolean(email && ADMIN_EMAILS.map((e) => e.trim().toLowerCase()).includes(email));
 }
 
-// ==================== SIGN UP & SIGN IN POPUPS ====================
+// ==================== SIGN UP (NO PASSWORD) & SIGN IN WITH GOOGLE ====================
 function addClassSubjectPairRow(defaultCls = "7", defaultSubj = "") {
   const container = $("#su-pairs-container");
   const isFirst = container.children.length === 0;
@@ -97,23 +101,30 @@ function addClassSubjectPairRow(defaultCls = "7", defaultSubj = "") {
     <input class="pair-subject" type="text" list="subject-suggestions" value="${escapeHtml(defaultSubj)}" placeholder="Subject (e.g., Basic Science)" required />
     <button type="button" class="btn btn-danger btn-sm remove-pair-btn ${isFirst ? "hidden" : ""}" title="Remove">✕</button>
   `;
-  row.querySelector(".remove-pair-btn").addEventListener("click", () => row.remove());
+  row.querySelector(".remove-pair-btn").addEventListener("click", () => {
+    row.remove();
+    resetSignupCompletionState();
+  });
   container.appendChild(row);
 }
 
-function readSignupProfileInputs(requirePassword) {
+function resetSignupCompletionState() {
+  state.signupCompleted = false;
+  $("#su-google-btn").disabled = true;
+  $("#su-google-btn").classList.remove("btn-primary");
+  $("#su-google-btn").classList.add("btn-outline");
+  $("#su-success").classList.add("hidden");
+}
+
+function readSignupProfileInputs() {
   const name = $("#su-name").value.trim();
   const email = $("#su-email").value.trim();
-  const password = $("#su-password").value;
   const designation = $("#su-designation").value;
   const school = $("#su-school").value.trim();
   const medium = $("#su-medium").value;
 
   if (!name) throw new Error("Please enter your Full Name.");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Please enter a valid email address.");
-  if (requirePassword && (!password || password.length < 6)) {
-    throw new Error("Password must be at least 6 characters.");
-  }
   if (!designation) throw new Error("Please select your Designation.");
   if (!school) throw new Error("Please enter your School Name.");
 
@@ -127,25 +138,22 @@ function readSignupProfileInputs(requirePassword) {
   if (!assignments.length) throw new Error("Please add at least one Class & Subject.");
 
   return {
+    name,
     email,
-    password,
-    profileData: {
-      name,
-      email,
-      designation,
-      school,
-      preferredMedium: medium,
-      assignments,
-      preferredClass: assignments[0].classLevel,
-      preferredSubject: assignments[0].subject,
-      signedUp: true,
-      createdAt: new Date().toISOString()
-    }
+    designation,
+    school,
+    preferredMedium: medium,
+    assignments,
+    preferredClass: assignments[0].classLevel,
+    preferredSubject: assignments[0].subject,
+    signedUp: true,
+    createdAt: new Date().toISOString()
   };
 }
 
 function openSignupModal() {
   $("#su-error").classList.add("hidden");
+  resetSignupCompletionState();
   if ($("#su-pairs-container").children.length === 0) addClassSubjectPairRow("7", "");
   $("#signup-modal").classList.remove("hidden");
 }
@@ -155,62 +163,57 @@ function openSigninModal() {
   $("#signin-modal").classList.remove("hidden");
 }
 
-async function handleSignupSubmit(e) {
+function handleSignupSubmit(e) {
   e.preventDefault();
-  const errBox = $("#su-error");
-  errBox.classList.add("hidden");
+  $("#su-error").classList.add("hidden");
+  $("#su-success").classList.add("hidden");
   try {
-    const { email, password, profileData } = readSignupProfileInputs(true);
+    const profileData = readSignupProfileInputs();
     state.pendingSignupData = profileData;
-    const cred = await createUserWithEmailAndPassword(auth, email, password);
-    await setDoc(doc(db, "users", cred.user.uid), profileData, { merge: true });
-    state.pendingSignupData = null;
-    $("#signup-modal").classList.add("hidden");
-    showToast("Registration complete! Welcome to EDuAI.");
+    state.signupCompleted = true;
+    sessionStorage.setItem(PENDING_SIGNUP_KEY, JSON.stringify(profileData));
+
+    $("#su-google-btn").disabled = false;
+    $("#su-google-btn").classList.remove("btn-outline");
+    $("#su-google-btn").classList.add("btn-primary");
+    $("#su-success").textContent = "Sign Up completed! Now click the Google button below to continue.";
+    $("#su-success").classList.remove("hidden");
   } catch (err) {
-    state.pendingSignupData = null;
-    errBox.textContent = err.message;
-    errBox.classList.remove("hidden");
+    resetSignupCompletionState();
+    $("#su-error").textContent = err.message;
+    $("#su-error").classList.remove("hidden");
   }
 }
 
 async function handleSignupWithGoogle() {
   const errBox = $("#su-error");
   errBox.classList.add("hidden");
-  try {
-    const { profileData } = readSignupProfileInputs(false);
-    state.pendingSignupData = profileData;
-    const provider = new GoogleAuthProvider();
-    const cred = await signInWithPopup(auth, provider);
-    await setDoc(
-      doc(db, "users", cred.user.uid),
-      { ...profileData, email: cred.user.email || profileData.email },
-      { merge: true }
-    );
-    state.pendingSignupData = null;
-    $("#signup-modal").classList.add("hidden");
-    showToast("Google account registered!");
-  } catch (err) {
-    state.pendingSignupData = null;
-    errBox.textContent = err.message;
+  if (!state.signupCompleted || !state.pendingSignupData) {
+    errBox.textContent = "Please complete Sign Up first before using Google.";
     errBox.classList.remove("hidden");
+    return;
   }
-}
 
-async function handleSigninSubmit(e) {
-  e.preventDefault();
-  const errBox = $("#si-error");
-  errBox.classList.add("hidden");
+  const provider = new GoogleAuthProvider();
   try {
-    const email = $("#si-email").value.trim();
-    const password = $("#si-password").value;
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter a valid email address.");
-    if (!password || password.length < 6) throw new Error("Enter your password (min 6 characters).");
-    await signInWithEmailAndPassword(auth, email, password);
-    $("#signin-modal").classList.add("hidden");
+    const cred = await signInWithPopup(auth, provider);
+    const dataToSave = {
+      ...state.pendingSignupData,
+      email: cred.user.email || state.pendingSignupData.email
+    };
+    await setDoc(doc(db, "users", cred.user.uid), dataToSave, { merge: true });
+    sessionStorage.removeItem(PENDING_SIGNUP_KEY);
+    state.pendingSignupData = null;
+    state.signupCompleted = false;
+    $("#signup-modal").classList.add("hidden");
+    showToast("Registration & Google Sign-In complete!");
   } catch (err) {
-    errBox.textContent = err.message;
-    errBox.classList.remove("hidden");
+    if (err.code === "auth/popup-blocked") {
+      await signInWithRedirect(auth, provider);
+    } else {
+      errBox.textContent = err.message;
+      errBox.classList.remove("hidden");
+    }
   }
 }
 
@@ -230,6 +233,231 @@ async function handleSigninGoogle() {
   }
 }
 
+// ==================== HOME ROLE TABS & PUBLIC CATEGORIZED SHOWCASE ====================
+function setHomeRole(role) {
+  state.homeRole = role;
+  state.homeCategory = "all";
+  const isTeacher = role === "teachers";
+
+  $$(".role-tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.role === role));
+  $("#teacher-auth-bar").classList.toggle("hidden", !isTeacher);
+  $("#teachers-quotes-block").classList.toggle("hidden", !isTeacher);
+  $("#students-quotes-block").classList.toggle("hidden", isTeacher);
+
+  $("#showcase-title").textContent = isTeacher ? "Teacher Shared Resources" : "Student Practice & Activities";
+  $("#showcase-subtitle").textContent = isTeacher
+    ? "Categorized by Class, Medium & Subject — Lesson Plans, Activities & Exams by signed-in users."
+    : "Categorized by Class, Medium & Subject — Activities, Worksheets, Exams & Quizzes by signed-in users.";
+
+  renderShowcaseCategoryPills();
+  renderHomeShowcase();
+}
+
+function renderShowcaseCategoryPills() {
+  const pills = state.homeRole === "students"
+    ? [
+        { key: "all", label: "All" },
+        { key: "activity", label: "Activity / Worksheet" },
+        { key: "exam", label: "Exam & Quiz" }
+      ]
+    : [
+        { key: "all", label: "All" },
+        { key: "lesson", label: "Lesson Plans" },
+        { key: "activity", label: "Activity / Worksheet" },
+        { key: "exam", label: "Exam & Quiz" }
+      ];
+
+  const box = $("#showcase-category-pills");
+  box.innerHTML = "";
+  pills.forEach((p) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `focus-chip ${state.homeCategory === p.key ? "active" : ""}`;
+    btn.textContent = p.label;
+    btn.addEventListener("click", () => {
+      state.homeCategory = p.key;
+      renderShowcaseCategoryPills();
+      renderHomeShowcase();
+    });
+    box.appendChild(btn);
+  });
+}
+
+function populateHomeSubjectFilter(items) {
+  const sel = $("#home-filter-subject");
+  const prev = sel.value;
+  const subjects = Array.from(new Set(items.map((x) => (x.meta?.subject || "").trim()).filter(Boolean))).sort();
+  sel.innerHTML = `<option value="all">All Subjects</option>`;
+  subjects.forEach((s) => {
+    const o = document.createElement("option");
+    o.value = s;
+    o.textContent = s;
+    sel.appendChild(o);
+  });
+  if (subjects.includes(prev)) sel.value = prev;
+}
+
+function renderHomeShowcase() {
+  const isTeacher = state.homeRole === "teachers";
+  const allItems = [];
+
+  if (isTeacher) {
+    state.sharedLessons.forEach((l) =>
+      allItems.push({
+        kind: "lesson",
+        kindLabel: "Lesson Plan",
+        title: `${l.meta.dayLabel}: ${l.plan.title}`,
+        meta: l.meta,
+        authorName: l.authorName || "Teacher",
+        raw: l
+      })
+    );
+  }
+
+  state.sharedActivities.forEach((a) =>
+    allItems.push({
+      kind: "activity",
+      kindLabel: a.meta.type || "Activity / Worksheet",
+      title: a.activity.title,
+      meta: a.meta,
+      authorName: a.authorName || "Teacher",
+      raw: a
+    })
+  );
+
+  state.sharedExams.forEach((e) =>
+    allItems.push({
+      kind: "exam",
+      kindLabel: e.mode === "quiz" ? "MCQ Quiz" : "Exam Paper",
+      title: e.mode === "quiz" ? `${e.meta.subject} — ${e.meta.topic}` : e.paper.exam_title,
+      meta: e.meta,
+      authorName: e.authorName || "Teacher",
+      raw: e
+    })
+  );
+
+  populateHomeSubjectFilter(allItems);
+
+  const clsF = $("#home-filter-class").value;
+  const medF = $("#home-filter-medium").value;
+  const subjF = $("#home-filter-subject").value;
+
+  const filtered = allItems.filter((item) => {
+    if (state.homeCategory !== "all" && item.kind !== state.homeCategory) return false;
+    if (clsF !== "all" && String(item.meta.classLevel) !== clsF) return false;
+    if (medF !== "all" && (item.meta.medium || "") !== medF) return false;
+    if (subjF !== "all" && (item.meta.subject || "") !== subjF) return false;
+    return true;
+  });
+
+  const container = $("#home-showcase-list");
+  if (!filtered.length) {
+    container.innerHTML = `<div class="showcase-group-card"><p class="muted" style="margin:0">No shared items match these filters yet.</p></div>`;
+    return;
+  }
+
+  // Group by Class + Medium + Subject
+  const groups = new Map();
+  filtered.forEach((item) => {
+    const key = `Class ${item.meta.classLevel || "?"} • ${item.meta.medium || "English"} • ${item.meta.subject || "General"}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  });
+
+  container.innerHTML = "";
+  groups.forEach((groupItems, groupLabel) => {
+    const groupCard = document.createElement("div");
+    groupCard.className = "showcase-group-card";
+    groupCard.innerHTML = `
+      <div class="showcase-group-head">
+        <strong>${escapeHtml(groupLabel)}</strong>
+        <span class="green-badge">${groupItems.length} resource${groupItems.length === 1 ? "" : "s"}</span>
+      </div>
+      <div class="showcase-items-grid"></div>
+    `;
+
+    const grid = groupCard.querySelector(".showcase-items-grid");
+    groupItems.forEach((item) => {
+      const card = document.createElement("div");
+      card.className = "showcase-item-card";
+      card.innerHTML = `
+        <div>
+          <span class="${item.kind === "lesson" ? "green-badge" : "tangerine-badge"}">${escapeHtml(item.kindLabel)}</span>
+          <div style="font-weight:600;margin-top:6px">${escapeHtml(item.title)}</div>
+          <div class="muted mt-sm">By ${escapeHtml(item.authorName)}</div>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm open-pub-btn">Open</button>
+      `;
+      card.querySelector(".open-pub-btn").addEventListener("click", () => openPublicPreview(item));
+      grid.appendChild(card);
+    });
+
+    container.appendChild(groupCard);
+  });
+}
+
+function openPublicPreview(item) {
+  state.publicPreviewItem = item;
+  state.publicPreviewShowAnswers = false;
+  $("#pub-prev-title").textContent = item.title;
+  $("#pub-prev-meta").textContent =
+    `Class ${item.meta.classLevel} • ${item.meta.medium} • ${item.meta.subject} • By ${item.authorName}`;
+  $("#pub-prev-answers-btn").classList.toggle("hidden", item.kind !== "exam");
+  renderPublicPreviewBody();
+  $("#public-preview-modal").classList.remove("hidden");
+}
+
+function renderPublicPreviewBody() {
+  const item = state.publicPreviewItem;
+  if (!item) return;
+  const body = $("#pub-prev-body");
+
+  if (item.kind === "lesson") {
+    const plan = item.raw.plan;
+    body.innerHTML = `
+      <div class="lesson-section"><h4>Objectives</h4><ul>${(plan.learning_objectives || []).map((o) => `<li>${escapeHtml(o)}</li>`).join("")}</ul></div>
+      <div class="lesson-section"><h4>Warm-Up (${escapeHtml(plan.warm_up?.duration_mins)}m)</h4><p>${escapeHtml(plan.warm_up?.activity)}</p></div>
+      <div class="lesson-section"><h4>Teaching Steps</h4>${(plan.teaching_manual_steps || []).map((s, i) => `
+        <div class="lesson-step-card"><strong>Step ${i + 1}: ${escapeHtml(s.step_title)} (${escapeHtml(s.duration_mins)}m)</strong>
+        <p class="mt-sm"><strong>Teacher:</strong> ${escapeHtml(s.teacher_activity)}<br/><strong>Student:</strong> ${escapeHtml(s.student_activity)}</p></div>`).join("")}</div>
+      <div class="lesson-section"><h4>Homework</h4><p>${escapeHtml(plan.homework)}</p></div>
+    `;
+  } else if (item.kind === "activity") {
+    const act = item.raw.activity;
+    const hasWidget = act.interactive_html && act.interactive_html.trim().length > 20;
+    body.innerHTML = `
+      <p><strong>Objective:</strong> ${escapeHtml(act.objective)}</p>
+      <div id="pub-sandbox-slot"></div>
+      <div class="lesson-section"><h4>Instructions &amp; Content</h4><pre style="white-space:pre-wrap;font-family:inherit">${escapeHtml(act.printable_content)}</pre></div>
+    `;
+    if (hasWidget) {
+      $("#pub-sandbox-slot").innerHTML = `<div class="sandbox-wrap no-print"><div class="sandbox-bar"><span>Interactive ${escapeHtml(item.kindLabel)}</span></div><iframe id="pub-iframe" class="sandbox-frame" sandbox="allow-scripts"></iframe></div>`;
+      $("#pub-iframe").srcdoc = act.interactive_html;
+    }
+  } else if (item.kind === "exam") {
+    const rec = item.raw;
+    const show = state.publicPreviewShowAnswers;
+    if (rec.mode === "quiz") {
+      body.innerHTML = (rec.questions || []).map((q, i) => `
+        <div class="quiz-card">
+          <div class="quiz-q-header"><span class="quiz-q-num">Q${i + 1}</span><div class="quiz-q-text">${escapeHtml(q.question)}</div></div>
+          <div class="options-grid">
+            <div class="option-item ${show && q.correct_answer === "A" ? "is-correct" : ""}">A. ${escapeHtml(q.option_a)}</div>
+            <div class="option-item ${show && q.correct_answer === "B" ? "is-correct" : ""}">B. ${escapeHtml(q.option_b)}</div>
+            <div class="option-item ${show && q.correct_answer === "C" ? "is-correct" : ""}">C. ${escapeHtml(q.option_c)}</div>
+            <div class="option-item ${show && q.correct_answer === "D" ? "is-correct" : ""}">D. ${escapeHtml(q.option_d)}</div>
+          </div>
+          <div class="answer-box ${show ? "" : "hidden"}"><strong>Answer: ${escapeHtml(q.correct_answer)}</strong> ${q.explanation ? `— ${escapeHtml(q.explanation)}` : ""}</div>
+        </div>`).join("");
+    } else {
+      const p = rec.paper;
+      body.innerHTML = (p.sections || []).map((s) => `
+        <div class="lesson-section"><h4>${escapeHtml(s.section_name)}</h4>
+        ${(s.questions || []).map((q) => `<p><strong>${escapeHtml(q.q_no)}.</strong> ${escapeHtml(q.question)} <strong>[${escapeHtml(q.marks)}M]</strong></p><div class="answer-box ${show ? "" : "hidden"}">${escapeHtml(q.answer)}</div>`).join("")}</div>`).join("");
+    }
+  }
+}
+
 // ==================== FIREBASE & PORTAL STATS ====================
 function initFirebase() {
   if (!firebaseConfig?.apiKey || firebaseConfig.apiKey.startsWith("YOUR_")) {
@@ -241,7 +469,7 @@ function initFirebase() {
   auth = getAuth(app);
   db = getFirestore(app);
 
-  loadPortalStats();
+  loadPortalStatsAndPublicShowcase();
 
   onAuthStateChanged(auth, async (user) => {
     if (!user || user.isAnonymous) {
@@ -250,25 +478,27 @@ function initFirebase() {
       state.isAdmin = false;
       $("#landing-view").classList.remove("hidden");
       $("#app-shell").classList.add("hidden");
-      loadPortalStats();
+      loadPortalStatsAndPublicShowcase();
       return;
     }
 
-    // If user just finished Sign Up popup, save/wait for pending profile
-    if (state.pendingSignupData) {
-      await setDoc(doc(db, "users", user.uid), state.pendingSignupData, { merge: true });
-      state.pendingSignupData = null;
+    // Check if redirect sign-up saved pending data in sessionStorage
+    const pendingJson = sessionStorage.getItem(PENDING_SIGNUP_KEY);
+    if (pendingJson) {
+      const parsed = JSON.parse(pendingJson);
+      await setDoc(doc(db, "users", user.uid), { ...parsed, email: user.email || parsed.email }, { merge: true });
+      sessionStorage.removeItem(PENDING_SIGNUP_KEY);
     }
 
     const profileSnap = await getDoc(doc(db, "users", user.uid));
     const adminBypass = isUserAdmin(user);
 
-    // Enforce "allow Sign In only after Sign Up"
+    // Strictly enforce: Only allow Sign In with Google when Sign Up is completed
     if (!profileSnap.exists() && !adminBypass) {
       await signOut(auth);
       $("#signin-modal").classList.add("hidden");
       openSignupModal();
-      const msg = "Please complete Teacher Sign Up before signing in.";
+      const msg = "Sign Up required first! Please fill out the Sign Up form before signing in with Google.";
       $("#su-error").textContent = msg;
       $("#su-error").classList.remove("hidden");
       showToast(msg);
@@ -289,7 +519,7 @@ function initFirebase() {
     $("#app-shell").classList.remove("hidden");
 
     updateUserUI();
-    await Promise.all([loadAllSharedCollections(), loadSavedItems(), loadPortalStats()]);
+    await Promise.all([loadAllSharedCollections(), loadSavedItems(), loadPortalStatsAndPublicShowcase()]);
 
     if (!state.profile.preferredClass || !state.profile.preferredSubject) {
       openOnboardingModal();
@@ -300,7 +530,7 @@ function initFirebase() {
   });
 }
 
-async function loadPortalStats() {
+async function loadPortalStatsAndPublicShowcase() {
   if (!db) return;
   try {
     const [statsSnap, books, lessons, acts, exams] = await Promise.all([
@@ -310,6 +540,11 @@ async function loadPortalStats() {
       fetchCollection("shared_activities"),
       fetchCollection("shared_exams")
     ]);
+
+    state.textbooks = books;
+    state.sharedLessons = lessons;
+    state.sharedActivities = acts;
+    state.sharedExams = exams;
 
     const followers = statsSnap.exists() ? statsSnap.data().followers || 0 : 0;
     $("#stat-followers").textContent = String(followers);
@@ -323,8 +558,10 @@ async function loadPortalStats() {
     if (localStorage.getItem(FOLLOW_KEY) === "1" || state.profile.following) {
       $("#landing-follow-btn").classList.add("is-following");
     }
+
+    renderHomeShowcase();
   } catch (err) {
-    console.warn("Stats load:", err.message);
+    console.warn("Stats/showcase load:", err.message);
   }
 }
 
@@ -341,7 +578,7 @@ async function handleFollowPortal() {
       state.profile.following = true;
       await setDoc(doc(db, "users", state.user.uid), { following: true }, { merge: true });
     }
-    await loadPortalStats();
+    await loadPortalStatsAndPublicShowcase();
     showToast("Thank you for following EDuAI!");
   } catch (err) {
     showToast("Unable to update follower count right now.");
@@ -450,7 +687,7 @@ async function adminDeleteSharedItem(colName, itemId) {
   try {
     await deleteDoc(doc(db, colName, itemId));
     await loadAllSharedCollections();
-    await loadPortalStats();
+    await loadPortalStatsAndPublicShowcase();
     showToast("Deleted by Admin.");
   } catch (err) {
     showToast(`Delete failed: ${err.message}`);
@@ -663,7 +900,7 @@ async function handleTextbookSubmit(e) {
       authorId: state.user.uid, authorName: state.profile.name || state.user.email, authorSchool: state.profile.school || ""
     };
     await setDoc(doc(db, "textbooks", bookRecord.id), bookRecord);
-    await Promise.all([loadAllSharedCollections(), loadPortalStats()]);
+    await Promise.all([loadAllSharedCollections(), loadPortalStatsAndPublicShowcase()]);
     renderSelectedTextbook(bookRecord);
     showToast(`Extracted ${bookRecord.units.length} units & published!`);
   } catch (err) { errEl.textContent = err.message; errEl.classList.remove("hidden"); }
@@ -1025,30 +1262,41 @@ function init() {
   ["#landing-theme-btn", "#desk-theme-btn", "#mob-theme-btn"].forEach((s) => { if ($(s)) $(s).textContent = ico; });
   ["#landing-theme-btn", "#desk-theme-btn", "#mob-theme-btn"].forEach((s) => $(s)?.addEventListener("click", toggleTheme));
 
-  // Role Tabs (Student vs Teacher - no hover coloring, limit login icons to Teachers)
+  // Role Tabs (Centered, No Hover Coloring, Exclusive Quotes & Showcase)
   $$(".role-tab-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const isTeacher = btn.dataset.role === "teachers";
-      $$(".role-tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
-      $("#teacher-auth-bar").classList.toggle("hidden", !isTeacher);
-      $("#student-home-note").classList.toggle("hidden", isTeacher);
-    });
+    btn.addEventListener("click", () => setHomeRole(btn.dataset.role));
   });
+  setHomeRole("teachers");
 
-  // Home Page Icon-Only Sign Up & Sign In Modals
+  // Home Showcase Filters & Public Preview Modal
+  ["#home-filter-class", "#home-filter-medium", "#home-filter-subject"].forEach((s) =>
+    $(s).addEventListener("change", renderHomeShowcase)
+  );
+  $("#close-pub-prev-btn").addEventListener("click", () => $("#public-preview-modal").classList.add("hidden"));
+  $("#public-preview-modal").addEventListener("click", (e) => {
+    if (e.target.id === "public-preview-modal") $("#public-preview-modal").classList.add("hidden");
+  });
+  $("#pub-prev-answers-btn").addEventListener("click", () => {
+    state.publicPreviewShowAnswers = !state.publicPreviewShowAnswers;
+    renderPublicPreviewBody();
+  });
+  $("#pub-prev-print-btn").addEventListener("click", () => window.print());
+
+  // Sign Up & Sign In Modals
   $("#open-signup-btn").addEventListener("click", openSignupModal);
   $("#open-signin-btn").addEventListener("click", openSigninModal);
   $("#close-signup-btn").addEventListener("click", () => $("#signup-modal").classList.add("hidden"));
   $("#close-signin-btn").addEventListener("click", () => $("#signin-modal").classList.add("hidden"));
   $("#signup-modal").addEventListener("click", (e) => { if (e.target.id === "signup-modal") $("#signup-modal").classList.add("hidden"); });
   $("#signin-modal").addEventListener("click", (e) => { if (e.target.id === "signin-modal") $("#signin-modal").classList.add("hidden"); });
-  $("#switch-to-signin-btn").addEventListener("click", () => { $("#signup-modal").classList.add("hidden"); openSigninModal(); });
-  $("#switch-to-signup-btn").addEventListener("click", () => { $("#signin-modal").classList.add("hidden"); openSignupModal(); });
 
-  $("#su-add-pair-btn").addEventListener("click", () => addClassSubjectPairRow("7", ""));
+  $("#su-add-pair-btn").addEventListener("click", () => {
+    addClassSubjectPairRow("7", "");
+    resetSignupCompletionState();
+  });
+  $("#signup-form").addEventListener("input", resetSignupCompletionState);
   $("#signup-form").addEventListener("submit", handleSignupSubmit);
   $("#su-google-btn").addEventListener("click", handleSignupWithGoogle);
-  $("#signin-form").addEventListener("submit", handleSigninSubmit);
   $("#si-google-btn").addEventListener("click", handleSigninGoogle);
 
   // Follow & Sign Out
@@ -1057,7 +1305,7 @@ function init() {
 
   $$(".nav-item, .mob-nav-btn").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
 
-  // Switch Class / Subject Modal
+  // Teaching Focus Modal
   $("#change-context-btn").addEventListener("click", openOnboardingModal);
   $("#close-onboarding-btn").addEventListener("click", () => $("#onboarding-modal").classList.add("hidden"));
   $("#toggle-filter-scope-btn").addEventListener("click", () => {
@@ -1117,7 +1365,7 @@ function init() {
   $("#lesson-publish-btn").addEventListener("click", async () => {
     if (!state.currentLesson) return;
     await setDoc(doc(db, "shared_lessons", state.currentLesson.id), state.currentLesson);
-    await Promise.all([loadAllSharedCollections(), loadPortalStats()]);
+    await Promise.all([loadAllSharedCollections(), loadPortalStatsAndPublicShowcase()]);
     renderLessonOutput(state.currentLesson, true);
     showToast("Shared with all teachers!");
   });
@@ -1131,7 +1379,7 @@ function init() {
   $("#act-publish-btn").addEventListener("click", async () => {
     if (!state.currentActivity) return;
     await setDoc(doc(db, "shared_activities", state.currentActivity.id), state.currentActivity);
-    await Promise.all([loadAllSharedCollections(), loadPortalStats()]);
+    await Promise.all([loadAllSharedCollections(), loadPortalStatsAndPublicShowcase()]);
     renderActivityOutput(state.currentActivity, true);
     showToast("Shared with all teachers!");
   });
@@ -1160,7 +1408,7 @@ function init() {
   $("#exam-publish-btn").addEventListener("click", async () => {
     if (!state.currentExam) return;
     await setDoc(doc(db, "shared_exams", state.currentExam.id), state.currentExam);
-    await Promise.all([loadAllSharedCollections(), loadPortalStats()]);
+    await Promise.all([loadAllSharedCollections(), loadPortalStatsAndPublicShowcase()]);
     renderExamOutput(state.currentExam, true);
     showToast("Shared with all teachers!");
   });
