@@ -47,18 +47,16 @@ h1, h2, h3, h4, p { margin-top: 0; }
 .mt-md { margin-top: 14px; }
 .mb-sm { margin-bottom: 10px; }
 
-/* ==================== HOME PAGE VERSION 2 ==================== */
-.landing-view { min-height: 100vh; padding: 24px 20px 64px; }
-.landing-container { max-width: 1020px; margin: 0 auto; }
+/* ==================== HOME PAGE V3 ==================== */
+.landing-view { min-height: 100vh; padding: 24px 20px 72px; }
+.landing-container { max-width: 1040px; margin: 0 auto; }
 
-/* Single-Line Header */
 .home-topbar {
   display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: nowrap;
 }
 .home-brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .home-title { margin: 0; font-size: 1.45rem; letter-spacing: -0.02em; }
 .home-subtitle { margin: 1px 0 0; font-size: 0.84rem; color: var(--text-muted); }
-
 .home-top-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 
 .follow-pill-btn {
@@ -72,26 +70,24 @@ h1, h2, h3, h4, p { margin-top: 0; }
 .icon-btn.circle { border-radius: 50%; width: 40px; height: 40px; min-width: 40px; min-height: 40px; padding: 0; }
 .icon-btn.primary-icon { background: var(--green); color: #fff; border-color: transparent; }
 
-/* Intentional White Space */
-.landing-spacer { height: 52px; }
+.landing-spacer { height: 46px; }
 
-/* Student & Teacher Tabs WITHOUT Hover Coloring */
+/* Centered Student & Teacher Tabs WITHOUT Hover Coloring */
 .role-tabs-bar {
-  display: flex; gap: 24px; border-bottom: 1px solid var(--border); margin-bottom: 24px;
+  display: flex; gap: 32px; border-bottom: 1px solid var(--border); margin-bottom: 26px;
 }
+.role-tabs-bar.centered { justify-content: center; }
 .role-tab-btn {
   border: none; background: transparent; color: var(--text-muted);
-  font: inherit; font-size: 1rem; font-weight: 600; padding: 10px 2px;
+  font: inherit; font-size: 1.05rem; font-weight: 600; padding: 10px 6px;
   cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px;
 }
 .role-tab-btn:hover { background: transparent; color: var(--text-muted); }
 .role-tab-btn.active,
 .role-tab-btn.active:hover { color: var(--text); border-bottom-color: var(--text); background: transparent; }
 
-.student-plain-note { margin: -8px 0 22px; font-size: 0.9rem; color: var(--tangerine); font-weight: 500; }
-
 /* Plain-Text Quoted Uses (2 in a Single Line, No Containers) */
-.plain-uses-section { display: grid; gap: 36px; }
+.plain-uses-section { display: grid; gap: 24px; }
 .audience-heading {
   font-size: 0.82rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
   color: var(--green); margin-bottom: 14px;
@@ -104,9 +100,9 @@ h1, h2, h3, h4, p { margin-top: 0; }
   font-size: 0.98rem; line-height: 1.65; color: var(--text); font-style: italic;
 }
 
-/* Elegant Black & White Stats Container */
+/* Center-Aligned Black & White Stats Container */
 .bw-stats-container {
-  margin-top: 44px;
+  margin-top: 40px;
   background: #0d0d0d;
   color: #ffffff;
   border: 1px solid #262626;
@@ -121,39 +117,62 @@ h1, h2, h3, h4, p { margin-top: 0; }
 }
 .bw-stats-header {
   display: flex; justify-content: space-between; align-items: center;
-  padding-bottom: 14px; margin-bottom: 16px;
+  padding-bottom: 14px; margin-bottom: 18px;
   border-bottom: 1px solid rgba(128, 128, 128, 0.28);
 }
 .bw-kicker { font-size: 0.74rem; font-weight: 700; letter-spacing: 0.12em; opacity: 0.75; }
-.bw-dot-live {
-  font-size: 0.7rem; font-weight: 800; letter-spacing: 0.1em; padding: 3px 9px;
-  border: 1px solid currentColor; border-radius: 999px;
-}
-.bw-stats-grid {
-  display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px;
+.bw-dot-live { font-size: 0.7rem; font-weight: 800; letter-spacing: 0.1em; padding: 3px 9px; border: 1px solid currentColor; border-radius: 999px; }
+
+.bw-stats-grid.centered-stats {
+  display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; text-align: center;
 }
 .bw-stat-cell {
-  padding: 6px 10px; border-left: 1px solid rgba(128, 128, 128, 0.25);
+  padding: 6px 8px; border-left: 1px solid rgba(128, 128, 128, 0.25);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
 }
-.bw-stat-cell:first-child { border-left: none; padding-left: 0; }
+.bw-stat-cell:first-child { border-left: none; }
 .bw-stat-cell strong {
-  display: block; font-size: 1.85rem; font-weight: 800; line-height: 1.15;
+  display: block; font-size: 1.9rem; font-weight: 800; line-height: 1.15;
   font-variant-numeric: tabular-nums;
 }
-.bw-stat-cell span { display: block; font-size: 0.8rem; opacity: 0.75; margin-top: 4px; }
+.bw-stat-cell span { display: block; font-size: 0.8rem; opacity: 0.78; margin-top: 4px; }
 
-/* Sign Up Dynamic Class + Subject Pairs */
+/* Categorized Portal Showcase (Below Metrics) */
+.home-showcase { margin-top: 38px; }
+.showcase-header {
+  display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 14px;
+}
+.showcase-header h2 { margin-bottom: 2px; font-size: 1.25rem; }
+.showcase-filters {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 18px;
+}
+.showcase-groups { display: grid; gap: 16px; }
+.showcase-group-card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 16px; box-shadow: var(--shadow);
+}
+.showcase-group-head {
+  display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+  padding-bottom: 10px; margin-bottom: 12px; border-bottom: 1px solid var(--border);
+}
+.showcase-items-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px;
+}
+.showcase-item-card {
+  border: 1px solid var(--border); border-radius: 10px; padding: 12px; background: var(--bg);
+  display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
+}
+
 .pairs-stack { display: grid; gap: 8px; margin-top: 6px; }
 .pair-row { display: grid; grid-template-columns: 1fr 1.4fr auto; gap: 8px; align-items: center; }
-.modal-wide { max-width: 580px !important; max-height: 92vh; overflow-y: auto; }
+.modal-wide { max-width: 680px !important; max-height: 92vh; overflow-y: auto; }
 .chip-select-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .focus-chip {
-  border: 1px solid var(--border); background: var(--surface-alt); color: var(--text);
-  padding: 5px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; cursor: pointer;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  padding: 6px 12px; border-radius: 999px; font-size: 0.82rem; font-weight: 600; cursor: pointer;
 }
-.focus-chip:hover { border-color: var(--green); color: var(--green); }
+.focus-chip.active { background: var(--green); color: #fff; border-color: var(--green); }
 
-.text-link-btn { border: none; background: transparent; color: var(--green); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; }
 .auth-btn-stack { display: grid; gap: 10px; }
 
 /* ==================== COMMON UI ==================== */
@@ -195,7 +214,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
 }
 .btn-sm { min-height: 36px; padding: 6px 11px; font-size: 0.82rem; }
-.btn:disabled { opacity: 0.6; cursor: not-allowed; }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn-primary { background: var(--green); color: #fff; }
 .btn-primary:hover:not(:disabled) { background: var(--green-hover); }
 .btn-tangerine { background: var(--tangerine); color: #fff; }
@@ -294,8 +313,8 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
 /* ==================== RESPONSIVE ==================== */
 @media (max-width: 959px) {
   .landing-spacer { height: 28px; }
-  .quotes-two-col { grid-template-columns: 1fr; }
-  .bw-stats-grid { grid-template-columns: repeat(2, 1fr); }
+  .quotes-two-col, .showcase-filters { grid-template-columns: 1fr; }
+  .bw-stats-grid.centered-stats { grid-template-columns: repeat(2, 1fr); }
   .bw-stat-cell { border-left: none; border-top: 1px solid rgba(128, 128, 128, 0.25); padding: 10px 0 0; }
   .bw-stat-cell:nth-child(1), .bw-stat-cell:nth-child(2) { border-top: none; padding-top: 0; }
 
