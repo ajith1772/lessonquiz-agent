@@ -3,37 +3,36 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>LessonQuiz Agent — EDuAi Classroom Toolkit</title>
+  <title>LessonQuiz Agent — Community Classroom Suite</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <!-- Auto-Hiding Top Header -->
+  <!-- Auto-Hiding Header -->
   <header id="app-header" class="app-header">
     <div class="header-inner">
       <div class="brand">
         <span class="brand-logo" aria-hidden="true">LQ</span>
         <div>
           <h1 class="brand-title">LessonQuiz Agent</h1>
-          <span class="brand-sub">EDuAi • GitHub + Firebase</span>
+          <span class="brand-sub">Shared Textbooks • Lesson • Activity • Exam</span>
         </div>
       </div>
 
       <nav class="tab-nav" aria-label="Primary Modes">
-        <button type="button" class="tab-btn active" data-tab="quiz">Quiz Generator</button>
+        <button type="button" class="tab-btn active" data-tab="textbooks">Textbooks &amp; COs</button>
         <button type="button" class="tab-btn" data-tab="lesson">Lesson Planner</button>
-        <button type="button" class="tab-btn" data-tab="library">
-          Saved Library <span id="library-badge" class="badge-count">0</span>
-        </button>
+        <button type="button" class="tab-btn" data-tab="activity">Activity / Worksheet</button>
+        <button type="button" class="tab-btn" data-tab="exam">Exam &amp; Quiz</button>
       </nav>
 
       <div class="header-actions">
-        <button type="button" id="auth-btn" class="btn btn-outline auth-pill" title="Sign in with Google to sync library across devices">
-          <span id="auth-status-text">Local Mode</span>
+        <button type="button" id="auth-btn" class="btn btn-outline auth-pill">
+          <span id="auth-status-text">Sign Up / Sign In</span>
         </button>
-        <button type="button" id="theme-toggle" class="icon-btn" title="Toggle Dark Classroom Mode" aria-label="Toggle Dark Classroom Mode">
+        <button type="button" id="theme-toggle" class="icon-btn" title="Dark Classroom Mode" aria-label="Toggle Dark Classroom Mode">
           <span id="theme-icon">🌙</span>
         </button>
-        <button type="button" id="settings-btn" class="icon-btn" title="Model &amp; Connection Settings" aria-label="Model and Connection Settings">
+        <button type="button" id="settings-btn" class="icon-btn" title="Model &amp; Backend Settings" aria-label="Settings">
           ⚙️
         </button>
       </div>
@@ -41,119 +40,133 @@
   </header>
 
   <main class="container">
-    <!-- ==================== TAB 1: QUIZ GENERATOR ==================== -->
-    <section id="view-quiz" class="tab-view active" aria-labelledby="quiz-heading">
-      <div class="card form-card">
+    <!-- ==================== TAB 1: TEXTBOOKS & CO EXTRACTOR ==================== -->
+    <section id="view-textbooks" class="tab-view active">
+      <div class="card">
         <div class="section-header">
           <div>
-            <h2 id="quiz-heading">Quiz Generator</h2>
-            <p class="muted">Generate curriculum-aligned MCQs with Google Sheets CSV/TSV export &amp; WhatsApp sharing.</p>
+            <h2>Upload Textbook (PDF or Images)</h2>
+            <p class="muted">Upload once — AI extracts all Units &amp; COs and shares the textbook with all teachers.</p>
           </div>
-          <span class="tangerine-badge" id="active-model-pill-quiz">gemini-3.5-flash-lite</span>
+          <span class="tangerine-badge" id="model-pill-tb">gemini-3.8-flash</span>
         </div>
 
-        <form id="quiz-form">
+        <form id="tb-form">
           <div class="form-grid">
             <div class="field">
-              <label for="quiz-class">Class</label>
-              <select id="quiz-class" required>
-                <option value="1">Class 1</option>
-                <option value="2">Class 2</option>
-                <option value="3">Class 3</option>
-                <option value="4">Class 4</option>
-                <option value="5">Class 5</option>
-                <option value="6">Class 6</option>
-                <option value="7" selected>Class 7</option>
-                <option value="8">Class 8</option>
-                <option value="9">Class 9</option>
-                <option value="10">Class 10</option>
-                <option value="11">Class 11</option>
-                <option value="12">Class 12</option>
+              <label for="tb-class">Class</label>
+              <select id="tb-class" required>
+                <option value="1">Class 1</option><option value="2">Class 2</option>
+                <option value="3">Class 3</option><option value="4">Class 4</option>
+                <option value="5">Class 5</option><option value="6">Class 6</option>
+                <option value="7" selected>Class 7</option><option value="8">Class 8</option>
+                <option value="9">Class 9</option><option value="10">Class 10</option>
+                <option value="11">Class 11</option><option value="12">Class 12</option>
               </select>
             </div>
-
             <div class="field">
-              <label for="quiz-subject">Subject</label>
-              <input id="quiz-subject" type="text" list="subject-suggestions" placeholder="e.g., Basic Science, Social Science" required />
+              <label for="tb-subject">Subject</label>
+              <input id="tb-subject" type="text" list="subject-suggestions" placeholder="e.g., Basic Science" required />
             </div>
-
             <div class="field">
-              <label for="quiz-medium">Medium</label>
-              <select id="quiz-medium">
+              <label for="tb-medium">Medium</label>
+              <select id="tb-medium">
                 <option value="English">English</option>
                 <option value="Malayalam">Malayalam (മലയാളം)</option>
-                <option value="Bilingual">Bilingual (English + Malayalam)</option>
+                <option value="Bilingual">Bilingual</option>
               </select>
             </div>
-
             <div class="field">
-              <label for="quiz-count">Number of Questions</label>
-              <input id="quiz-count" type="number" min="5" max="30" value="10" required />
+              <label for="tb-title">Textbook Title / Part</label>
+              <input id="tb-title" type="text" placeholder="e.g., SCERT Class 7 Science Part 1" required />
             </div>
-
             <div class="field">
-              <label for="quiz-difficulty">Difficulty</label>
-              <select id="quiz-difficulty">
-                <option value="Easy">Easy (Concept Recall)</option>
-                <option value="Medium" selected>Medium (Application)</option>
-                <option value="Exam-Level">Exam-Level (Board / SCERT)</option>
-                <option value="USS">USS / Scholarship Level</option>
+              <label for="tb-source-type">Upload Format</label>
+              <select id="tb-source-type">
+                <option value="pdf">PDF Textbook / Chapter</option>
+                <option value="images">Textbook Page Images</option>
               </select>
             </div>
-
-            <div class="field">
-              <label for="quiz-topic">Chapter / Topic</label>
-              <input id="quiz-topic" type="text" placeholder="e.g., Photosynthesis, Medieval India" required />
+            <div class="field" id="tb-pages-group">
+              <label for="tb-pdf-pages">PDF Page Range (Optional)</label>
+              <input id="tb-pdf-pages" type="text" placeholder="e.g., 1-20 (blank = first 20 pages)" />
             </div>
+          </div>
+
+          <div id="tb-pdf-group" class="field full-width">
+            <label for="tb-pdf-file">Select Textbook PDF</label>
+            <input id="tb-pdf-file" type="file" accept="application/pdf" />
+          </div>
+
+          <div id="tb-images-group" class="field full-width hidden">
+            <label for="tb-images-files">Select Textbook Images (Up to 10 pages/photos)</label>
+            <input id="tb-images-files" type="file" accept="image/*" multiple />
           </div>
 
           <div class="field full-width">
-            <label for="quiz-notes">Textbook Notes / Syllabus Snippet <span class="muted">(Optional)</span></label>
-            <textarea id="quiz-notes" rows="3" placeholder="Paste textbook paragraphs, key points, or SCERT syllabus objectives here..."></textarea>
+            <label for="tb-notes">Extra Syllabus / Index Notes <span class="muted">(Optional)</span></label>
+            <textarea id="tb-notes" rows="2" placeholder="Paste table of contents or additional COs if needed..."></textarea>
           </div>
 
-          <div id="quiz-error" class="error-banner hidden" role="alert"></div>
+          <div id="tb-status" class="info-banner hidden"></div>
+          <div id="tb-error" class="error-banner hidden" role="alert"></div>
 
           <div class="form-actions">
-            <button type="submit" id="quiz-submit-btn" class="btn btn-primary">Generate Quiz</button>
+            <button type="submit" id="tb-submit-btn" class="btn btn-primary">Extract Units &amp; COs &amp; Share</button>
           </div>
         </form>
       </div>
 
-      <!-- Quiz Output Area -->
-      <section id="quiz-output-section" class="output-section hidden" aria-live="polite">
-        <div class="card toolbar-card">
-          <div class="toolbar-top">
-            <div>
-              <h3 id="quiz-output-title">Generated Quiz</h3>
-              <p id="quiz-meta-summary" class="muted"></p>
-            </div>
-            <span id="quiz-validation-badge" class="green-badge">Validated</span>
-          </div>
-
-          <div class="action-bar">
-            <button type="button" id="toggle-all-answers-btn" class="btn btn-outline">Show All Answers</button>
-            <button type="button" id="export-csv-btn" class="btn btn-primary">Export CSV (Sheets)</button>
-            <button type="button" id="copy-tsv-btn" class="btn btn-outline">Copy TSV</button>
-            <button type="button" id="copy-quiz-wa-btn" class="btn btn-outline">Copy for WhatsApp</button>
-            <button type="button" id="share-quiz-wa-btn" class="btn btn-whatsapp">Share to WhatsApp</button>
-            <button type="button" id="save-quiz-btn" class="btn btn-tangerine">Save to Library</button>
-          </div>
-        </div>
-
-        <div id="quiz-cards-container" class="quiz-cards-list"></div>
-      </section>
-    </section>
-
-    <!-- ==================== TAB 2: LESSON PLANNER ==================== -->
-    <section id="view-lesson" class="tab-view" aria-labelledby="lesson-heading">
-      <div class="card form-card no-print">
+      <!-- Selected Textbook Unit & CO Explorer -->
+      <div id="tb-detail-card" class="card hidden">
         <div class="section-header">
           <div>
-            <h2 id="lesson-heading">Lesson Planner / Teaching Manual</h2>
-            <p class="muted">Create structured, timed classroom plans ready to print or share.</p>
+            <h3 id="tb-detail-title"></h3>
+            <p id="tb-detail-meta" class="muted"></p>
           </div>
-          <span class="tangerine-badge" id="active-model-pill-lesson">gemini-3.5-flash-lite</span>
+          <div class="action-bar">
+            <button type="button" id="tb-use-lesson-btn" class="btn btn-primary">Plan Lesson</button>
+            <button type="button" id="tb-use-activity-btn" class="btn btn-tangerine">Create Activity</button>
+            <button type="button" id="tb-use-exam-btn" class="btn btn-outline">Create Exam/Quiz</button>
+          </div>
+        </div>
+        <div id="tb-units-preview" class="units-preview-list"></div>
+      </div>
+
+      <!-- Shared Community Textbooks -->
+      <div class="card">
+        <div class="section-header">
+          <div>
+            <h3>Shared Textbooks Library (All Users)</h3>
+            <p class="muted">Select any textbook uploaded by teachers to explore its Units &amp; COs.</p>
+          </div>
+          <span id="tb-count-badge" class="green-badge">0 books</span>
+        </div>
+        <div class="library-controls">
+          <input id="tb-search" type="search" placeholder="Search textbook title, subject, author..." />
+          <select id="tb-filter-class">
+            <option value="all">All Classes</option>
+            <option value="1">Class 1</option><option value="2">Class 2</option>
+            <option value="3">Class 3</option><option value="4">Class 4</option>
+            <option value="5">Class 5</option><option value="6">Class 6</option>
+            <option value="7">Class 7</option><option value="8">Class 8</option>
+            <option value="9">Class 9</option><option value="10">Class 10</option>
+            <option value="11">Class 11</option><option value="12">Class 12</option>
+          </select>
+        </div>
+        <div id="tb-list" class="library-list"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: DAILY LESSON PLANNER ==================== -->
+    <section id="view-lesson" class="tab-view">
+      <div class="card no-print">
+        <div class="section-header">
+          <div>
+            <h2>Daily Lesson Planner &amp; Teaching Manual</h2>
+            <p class="muted">Select Subject → Textbook → Unit(s) &amp; CO(s) to generate a day-wise Teaching Manual.</p>
+          </div>
+          <span class="tangerine-badge" id="model-pill-lesson">gemini-3.8-flash</span>
         </div>
 
         <form id="lesson-form">
@@ -161,165 +174,508 @@
             <div class="field">
               <label for="lesson-class">Class</label>
               <select id="lesson-class" required>
-                <option value="1">Class 1</option>
-                <option value="2">Class 2</option>
-                <option value="3">Class 3</option>
-                <option value="4">Class 4</option>
-                <option value="5">Class 5</option>
-                <option value="6">Class 6</option>
-                <option value="7" selected>Class 7</option>
-                <option value="8">Class 8</option>
-                <option value="9">Class 9</option>
-                <option value="10">Class 10</option>
-                <option value="11">Class 11</option>
-                <option value="12">Class 12</option>
+                <option value="1">Class 1</option><option value="2">Class 2</option>
+                <option value="3">Class 3</option><option value="4">Class 4</option>
+                <option value="5">Class 5</option><option value="6">Class 6</option>
+                <option value="7" selected>Class 7</option><option value="8">Class 8</option>
+                <option value="9">Class 9</option><option value="10">Class 10</option>
+                <option value="11">Class 11</option><option value="12">Class 12</option>
               </select>
             </div>
-
             <div class="field">
               <label for="lesson-subject">Subject</label>
-              <input id="lesson-subject" type="text" list="subject-suggestions" placeholder="e.g., Biology, Mathematics" required />
+              <input id="lesson-subject" type="text" list="subject-suggestions" placeholder="Type subject to filter books..." required />
             </div>
-
             <div class="field">
-              <label for="lesson-medium">Language</label>
+              <label for="lesson-medium">Medium</label>
               <select id="lesson-medium">
                 <option value="English">English</option>
                 <option value="Malayalam">Malayalam (മലയാളം)</option>
-                <option value="Bilingual">Bilingual (English + Malayalam)</option>
+                <option value="Bilingual">Bilingual</option>
               </select>
             </div>
-
             <div class="field">
-              <label for="lesson-duration">Period Duration (Minutes)</label>
+              <label for="lesson-book-select">Select Uploaded Textbook</label>
+              <select id="lesson-book-select">
+                <option value="">-- Manual Topic (No Textbook) --</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="lesson-day">Day / Period Label</label>
+              <input id="lesson-day" type="text" value="Day 1" placeholder="e.g., Day 1 / Monday" required />
+            </div>
+            <div class="field">
+              <label for="lesson-duration">Duration (Minutes)</label>
               <input id="lesson-duration" type="number" min="20" max="120" value="40" required />
             </div>
+          </div>
 
-            <div class="field">
-              <label for="lesson-unit">Unit / Chapter</label>
-              <input id="lesson-unit" type="text" placeholder="e.g., Unit 3: Motion &amp; Force" required />
+          <div id="lesson-unit-co-box" class="unit-co-picker hidden">
+            <div class="picker-col">
+              <strong>1. Select Unit(s)</strong>
+              <div id="lesson-units-list" class="picker-list"></div>
             </div>
+            <div class="picker-col">
+              <strong>2. Select CO(s) / Outcomes</strong>
+              <div id="lesson-cos-list" class="picker-list"></div>
+            </div>
+          </div>
 
-            <div class="field">
-              <label for="lesson-topic">Specific Topic</label>
-              <input id="lesson-topic" type="text" placeholder="e.g., Newton's First Law of Motion" required />
-            </div>
+          <div class="field full-width mt-sm">
+            <label for="lesson-manual-topic">Specific Topic / Focus for the Day <span class="muted">(Required if no textbook selected)</span></label>
+            <input id="lesson-manual-topic" type="text" placeholder="e.g., Light reaction & Chlorophyll role" />
           </div>
 
           <div class="field full-width">
-            <label>Available Classroom Resources</label>
+            <label>Classroom Resources</label>
             <div class="checkbox-group">
-              <label class="checkbox-pill"><input type="checkbox" name="lesson-resource" value="Blackboard / Chalk" checked /> Blackboard</label>
+              <label class="checkbox-pill"><input type="checkbox" name="lesson-resource" value="Blackboard" checked /> Blackboard</label>
               <label class="checkbox-pill"><input type="checkbox" name="lesson-resource" value="Projector / Hi-Tech Lab" /> Projector / Hi-Tech Lab</label>
               <label class="checkbox-pill"><input type="checkbox" name="lesson-resource" value="Charts / Flashcards" /> Charts / Flashcards</label>
-              <label class="checkbox-pill"><input type="checkbox" name="lesson-resource" value="Science Lab / Activity Kit" /> Lab / Activity Kit</label>
+              <label class="checkbox-pill"><input type="checkbox" name="lesson-resource" value="Science Lab Kit" /> Lab Kit</label>
             </div>
-            <input id="lesson-custom-resource" type="text" class="mt-sm" placeholder="Other resources (optional, e.g., Globe, Map, Video clip)..." />
+            <input id="lesson-custom-resource" type="text" class="mt-sm" placeholder="Other resources (optional)..." />
           </div>
 
           <div id="lesson-error" class="error-banner hidden" role="alert"></div>
-
           <div class="form-actions">
-            <button type="submit" id="lesson-submit-btn" class="btn btn-primary">Generate Lesson Plan</button>
+            <button type="submit" id="lesson-submit-btn" class="btn btn-primary">Generate Day Lesson Plan &amp; Manual</button>
           </div>
         </form>
       </div>
 
-      <!-- Lesson Output Area -->
-      <section id="lesson-output-section" class="output-section hidden" aria-live="polite">
+      <!-- Lesson Output -->
+      <section id="lesson-output-section" class="hidden">
         <div class="card toolbar-card no-print">
           <div class="toolbar-top">
             <div>
               <h3 id="lesson-output-title">Teaching Manual</h3>
               <p id="lesson-meta-summary" class="muted"></p>
             </div>
-            <span class="green-badge">Ready for Class</span>
+            <span id="lesson-author-badge" class="green-badge">Draft</span>
           </div>
-
           <div class="action-bar">
-            <button type="button" id="print-lesson-btn" class="btn btn-primary">Print / Save as PDF</button>
-            <button type="button" id="copy-lesson-btn" class="btn btn-outline">Copy Text</button>
-            <button type="button" id="share-lesson-wa-btn" class="btn btn-whatsapp">Share to WhatsApp</button>
-            <button type="button" id="save-lesson-btn" class="btn btn-tangerine">Save to Library</button>
+            <button type="button" id="lesson-print-btn" class="btn btn-primary">Print / Save PDF</button>
+            <button type="button" id="lesson-copy-btn" class="btn btn-outline">Copy Text</button>
+            <button type="button" id="lesson-wa-btn" class="btn btn-whatsapp">Share WhatsApp</button>
+            <button type="button" id="lesson-publish-btn" class="btn btn-tangerine">Publish for All Users</button>
           </div>
         </div>
-
         <article id="lesson-plan-container" class="card lesson-document"></article>
       </section>
-    </section>
 
-    <!-- ==================== TAB 3: SAVED LIBRARY ==================== -->
-    <section id="view-library" class="tab-view" aria-labelledby="library-heading">
-      <div class="card">
+      <!-- Community Lesson Plans -->
+      <div class="card no-print">
         <div class="section-header">
           <div>
-            <h2 id="library-heading">Saved Library</h2>
-            <p class="muted" id="library-sync-note">Synced with Firebase Firestore &amp; cached locally for offline use.</p>
+            <h3>Shared Lesson Plans &amp; Manuals (All Users)</h3>
+            <p class="muted">Created by fellow teachers — open, print, or adapt for your class.</p>
           </div>
-          <span id="library-count" class="tangerine-badge">0 items</span>
+        </div>
+        <div class="library-controls">
+          <input id="shared-lessons-search" type="search" placeholder="Search by topic, unit, subject, author..." />
+        </div>
+        <div id="shared-lessons-list" class="library-list"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: ACTIVITY & WORKSHEET GENERATOR ==================== -->
+    <section id="view-activity" class="tab-view">
+      <div class="card no-print">
+        <div class="section-header">
+          <div>
+            <h2>Activity &amp; Worksheet Generator</h2>
+            <p class="muted">Create playable Games, Puzzles, Interactive Simulators, Videos, Diagrams &amp; Worksheets.</p>
+          </div>
+          <span class="tangerine-badge" id="model-pill-act">gemini-3.8-flash</span>
         </div>
 
+        <form id="act-form">
+          <div class="form-grid">
+            <div class="field">
+              <label for="act-class">Class</label>
+              <select id="act-class" required>
+                <option value="1">Class 1</option><option value="2">Class 2</option>
+                <option value="3">Class 3</option><option value="4">Class 4</option>
+                <option value="5">Class 5</option><option value="6">Class 6</option>
+                <option value="7" selected>Class 7</option><option value="8">Class 8</option>
+                <option value="9">Class 9</option><option value="10">Class 10</option>
+                <option value="11">Class 11</option><option value="12">Class 12</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="act-subject">Subject</label>
+              <input id="act-subject" type="text" list="subject-suggestions" placeholder="e.g., Physics, Mathematics" required />
+            </div>
+            <div class="field">
+              <label for="act-medium">Medium</label>
+              <select id="act-medium">
+                <option value="English">English</option>
+                <option value="Malayalam">Malayalam (മലയാളം)</option>
+                <option value="Bilingual">Bilingual</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="act-book-select">Select Uploaded Textbook</label>
+              <select id="act-book-select">
+                <option value="">-- Manual Topic (No Textbook) --</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="act-type">Activity / Resource Type</label>
+              <select id="act-type">
+                <option value="Interactive Game">Interactive Game (Playable)</option>
+                <option value="Puzzle">Puzzle (Crossword / Word / Logic)</option>
+                <option value="Interactive Simulator">Interactive Simulator (HTML5 Lab)</option>
+                <option value="Image / SVG Diagram">Image / Educational SVG Diagram</option>
+                <option value="Video Lesson & Script">Video Lesson Script &amp; Guide</option>
+                <option value="Printable Worksheet">Printable Classroom Worksheet</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="act-topic">Topic / Concept</label>
+              <input id="act-topic" type="text" placeholder="e.g., Fractions, Ohm's Law, Water Cycle" />
+            </div>
+          </div>
+
+          <div id="act-unit-co-box" class="unit-co-picker hidden">
+            <div class="picker-col">
+              <strong>1. Select Unit(s)</strong>
+              <div id="act-units-list" class="picker-list"></div>
+            </div>
+            <div class="picker-col">
+              <strong>2. Select CO(s)</strong>
+              <div id="act-cos-list" class="picker-list"></div>
+            </div>
+          </div>
+
+          <div class="field full-width mt-sm">
+            <label for="act-instructions">Custom Activity Instructions <span class="muted">(Optional)</span></label>
+            <textarea id="act-instructions" rows="2" placeholder="e.g., Make a 2-player matching game, or an interactive slider simulator showing voltage &amp; current..."></textarea>
+          </div>
+
+          <div id="act-error" class="error-banner hidden" role="alert"></div>
+          <div class="form-actions">
+            <button type="submit" id="act-submit-btn" class="btn btn-primary">Generate Activity / Resource</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Activity Output -->
+      <section id="act-output-section" class="hidden">
+        <div class="card toolbar-card no-print">
+          <div class="toolbar-top">
+            <div>
+              <h3 id="act-output-title">Generated Activity</h3>
+              <p id="act-meta-summary" class="muted"></p>
+            </div>
+            <span id="act-author-badge" class="tangerine-badge">Draft</span>
+          </div>
+          <div class="action-bar">
+            <button type="button" id="act-print-btn" class="btn btn-primary">Print / PDF</button>
+            <button type="button" id="act-copy-btn" class="btn btn-outline">Copy Text</button>
+            <button type="button" id="act-wa-btn" class="btn btn-whatsapp">Share WhatsApp</button>
+            <button type="button" id="act-publish-btn" class="btn btn-tangerine">Publish for All Users</button>
+          </div>
+        </div>
+        <article id="act-preview-container" class="card"></article>
+      </section>
+
+      <!-- Community Shared Activities -->
+      <div class="card no-print">
+        <div class="section-header">
+          <div>
+            <h3>Shared Activities, Games, Simulators &amp; Worksheets (All Users)</h3>
+            <p class="muted">Play games, run simulators, or print worksheets created by all teachers.</p>
+          </div>
+        </div>
         <div class="library-controls">
-          <input id="library-search" type="search" placeholder="Search by topic, subject, or class..." />
-          <select id="library-filter">
-            <option value="all">All Items</option>
-            <option value="quiz">Quizzes Only</option>
-            <option value="lesson">Lesson Plans Only</option>
+          <input id="shared-act-search" type="search" placeholder="Search topic, subject, author..." />
+          <select id="shared-act-type">
+            <option value="all">All Resource Types</option>
+            <option value="Interactive Game">Games</option>
+            <option value="Puzzle">Puzzles</option>
+            <option value="Interactive Simulator">Simulators</option>
+            <option value="Image / SVG Diagram">Images / Diagrams</option>
+            <option value="Video Lesson & Script">Videos</option>
+            <option value="Printable Worksheet">Worksheets</option>
           </select>
         </div>
+        <div id="shared-act-list" class="library-list"></div>
+      </div>
+    </section>
 
-        <div id="library-list" class="library-list"></div>
+    <!-- ==================== TAB 4: EXAM & QUIZ GENERATOR ==================== -->
+    <section id="view-exam" class="tab-view">
+      <div class="card no-print">
+        <div class="section-header">
+          <div>
+            <h2>Exam &amp; Quiz Generator</h2>
+            <p class="muted">Create interactive MCQ quizzes (CSV/Sheets) or full multi-section Exam Papers.</p>
+          </div>
+          <span class="tangerine-badge" id="model-pill-exam">gemini-3.8-flash</span>
+        </div>
+
+        <form id="exam-form">
+          <div class="form-grid">
+            <div class="field">
+              <label for="exam-mode">Output Format</label>
+              <select id="exam-mode">
+                <option value="quiz">Interactive MCQ Quiz (with CSV/TSV)</option>
+                <option value="exam">Full Question Paper / Exam</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="exam-class">Class</label>
+              <select id="exam-class" required>
+                <option value="1">Class 1</option><option value="2">Class 2</option>
+                <option value="3">Class 3</option><option value="4">Class 4</option>
+                <option value="5">Class 5</option><option value="6">Class 6</option>
+                <option value="7" selected>Class 7</option><option value="8">Class 8</option>
+                <option value="9">Class 9</option><option value="10">Class 10</option>
+                <option value="11">Class 11</option><option value="12">Class 12</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="exam-subject">Subject</label>
+              <input id="exam-subject" type="text" list="subject-suggestions" placeholder="e.g., Social Science" required />
+            </div>
+            <div class="field">
+              <label for="exam-medium">Medium</label>
+              <select id="exam-medium">
+                <option value="English">English</option>
+                <option value="Malayalam">Malayalam (മലയാളം)</option>
+                <option value="Bilingual">Bilingual</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="exam-book-select">Select Uploaded Textbook</label>
+              <select id="exam-book-select">
+                <option value="">-- Manual Topic (No Textbook) --</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="exam-topic">Chapter / Scope</label>
+              <input id="exam-topic" type="text" placeholder="e.g., Unit 1 & 2 Revision" />
+            </div>
+          </div>
+
+          <div id="exam-unit-co-box" class="unit-co-picker hidden">
+            <div class="picker-col">
+              <strong>1. Select Unit(s)</strong>
+              <div id="exam-units-list" class="picker-list"></div>
+            </div>
+            <div class="picker-col">
+              <strong>2. Select CO(s)</strong>
+              <div id="exam-cos-list" class="picker-list"></div>
+            </div>
+          </div>
+
+          <div id="exam-quiz-fields" class="form-grid mt-sm">
+            <div class="field">
+              <label for="exam-q-count">Number of MCQs</label>
+              <input id="exam-q-count" type="number" min="5" max="30" value="10" />
+            </div>
+            <div class="field">
+              <label for="exam-difficulty">Difficulty</label>
+              <select id="exam-difficulty">
+                <option value="Easy">Easy</option>
+                <option value="Medium" selected>Medium</option>
+                <option value="Exam-Level">Exam-Level</option>
+                <option value="USS">USS / Scholarship</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="exam-paper-fields" class="form-grid mt-sm hidden">
+            <div class="field">
+              <label for="exam-title">Exam Title</label>
+              <input id="exam-title" type="text" value="First Term Unit Evaluation" />
+            </div>
+            <div class="field">
+              <label for="exam-marks">Total Marks</label>
+              <input id="exam-marks" type="number" min="10" max="100" value="40" />
+            </div>
+            <div class="field">
+              <label for="exam-time">Time Allowed</label>
+              <input id="exam-time" type="text" value="1 Hour 30 Minutes" />
+            </div>
+          </div>
+
+          <div class="field full-width">
+            <label for="exam-notes">Additional Notes / Blueprint Instructions <span class="muted">(Optional)</span></label>
+            <textarea id="exam-notes" rows="2" placeholder="Paste textbook notes or mark distribution instructions..."></textarea>
+          </div>
+
+          <div id="exam-error" class="error-banner hidden" role="alert"></div>
+          <div class="form-actions">
+            <button type="submit" id="exam-submit-btn" class="btn btn-primary">Generate Quiz / Exam</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Exam / Quiz Output -->
+      <section id="exam-output-section" class="hidden">
+        <div class="card toolbar-card no-print">
+          <div class="toolbar-top">
+            <div>
+              <h3 id="exam-output-title">Generated Quiz / Exam</h3>
+              <p id="exam-meta-summary" class="muted"></p>
+            </div>
+            <span id="exam-author-badge" class="green-badge">Validated</span>
+          </div>
+          <div class="action-bar">
+            <button type="button" id="exam-toggle-answers-btn" class="btn btn-outline">Show All Answers</button>
+            <button type="button" id="exam-export-csv-btn" class="btn btn-primary">Export CSV (Sheets)</button>
+            <button type="button" id="exam-copy-tsv-btn" class="btn btn-outline">Copy TSV</button>
+            <button type="button" id="exam-print-btn" class="btn btn-outline">Print / PDF</button>
+            <button type="button" id="exam-wa-btn" class="btn btn-whatsapp">WhatsApp</button>
+            <button type="button" id="exam-publish-btn" class="btn btn-tangerine">Publish for All Users</button>
+          </div>
+        </div>
+        <div id="exam-output-container"></div>
+      </section>
+
+      <!-- Community Shared Exams & Quizzes -->
+      <div class="card no-print">
+        <div class="section-header">
+          <div>
+            <h3>Shared Exams &amp; Quizzes (All Users)</h3>
+            <p class="muted">Browse question papers and MCQ quizzes shared by fellow teachers.</p>
+          </div>
+        </div>
+        <div class="library-controls">
+          <input id="shared-exam-search" type="search" placeholder="Search topic, subject, author..." />
+          <select id="shared-exam-mode">
+            <option value="all">All</option>
+            <option value="quiz">MCQ Quizzes</option>
+            <option value="exam">Question Papers</option>
+          </select>
+        </div>
+        <div id="shared-exam-list" class="library-list"></div>
       </div>
     </section>
   </main>
 
   <datalist id="subject-suggestions">
-    <option value="Basic Science"></option>
-    <option value="Social Science"></option>
-    <option value="Mathematics"></option>
-    <option value="English"></option>
-    <option value="Malayalam"></option>
-    <option value="Physics"></option>
-    <option value="Chemistry"></option>
-    <option value="Biology"></option>
-    <option value="History"></option>
-    <option value="Geography"></option>
+    <option value="Basic Science"></option><option value="Social Science"></option>
+    <option value="Mathematics"></option><option value="English"></option>
+    <option value="Malayalam"></option><option value="Physics"></option>
+    <option value="Chemistry"></option><option value="Biology"></option>
+    <option value="History"></option><option value="Geography"></option>
     <option value="ICT / Computer Science"></option>
   </datalist>
+
+  <!-- ==================== AUTH & PROFILE MODAL ==================== -->
+  <div id="auth-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="auth-modal-title">Teacher Sign Up / Sign In</h2>
+        <button type="button" id="close-auth-btn" class="icon-btn" aria-label="Close">✕</button>
+      </div>
+
+      <div id="auth-signin-section">
+        <div class="auth-tabs">
+          <button type="button" class="auth-tab-btn active" data-auth-tab="otp">Mobile OTP</button>
+          <button type="button" class="auth-tab-btn" data-auth-tab="email">Email / Password</button>
+          <button type="button" class="auth-tab-btn" data-auth-tab="google">Google</button>
+        </div>
+
+        <!-- Mobile OTP -->
+        <div id="auth-tab-otp" class="auth-pane">
+          <p class="muted">Enter mobile number with country code (e.g., <code>+919876543210</code>). <em>Note: Real SMS OTP requires Firebase Blaze plan; test numbers work in Firebase Console.</em></p>
+          <div class="field">
+            <label for="otp-phone">Mobile Number</label>
+            <input id="otp-phone" type="tel" placeholder="+919876543210" />
+          </div>
+          <div id="recaptcha-container" class="mt-sm"></div>
+          <button type="button" id="otp-send-btn" class="btn btn-primary mt-sm" style="width:100%">Send OTP</button>
+
+          <div id="otp-verify-group" class="hidden mt-md">
+            <div class="field">
+              <label for="otp-code">Enter 6-Digit OTP</label>
+              <input id="otp-code" type="text" maxlength="6" placeholder="123456" />
+            </div>
+            <button type="button" id="otp-verify-btn" class="btn btn-tangerine mt-sm" style="width:100%">Verify &amp; Sign In</button>
+          </div>
+        </div>
+
+        <!-- Email / Password (Free Spark Fallback) -->
+        <div id="auth-tab-email" class="auth-pane hidden">
+          <p class="muted">100% Free on Firebase Spark plan. Create an account or sign in.</p>
+          <form id="email-auth-form">
+            <div class="field">
+              <label for="email-auth-input">Email</label>
+              <input id="email-auth-input" type="email" placeholder="teacher@school.edu" required />
+            </div>
+            <div class="field mt-sm">
+              <label for="email-pass-input">Password (min 6 chars)</label>
+              <input id="email-pass-input" type="password" minlength="6" required />
+            </div>
+            <div class="modal-actions">
+              <button type="button" id="email-signup-btn" class="btn btn-outline">Sign Up</button>
+              <button type="submit" id="email-signin-btn" class="btn btn-primary">Sign In</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Google Sign-In -->
+        <div id="auth-tab-google" class="auth-pane hidden">
+          <p class="muted">Instant free Sign-In using your Google account.</p>
+          <button type="button" id="google-signin-btn" class="btn btn-primary" style="width:100%">Continue with Google</button>
+        </div>
+      </div>
+
+      <!-- Author Profile (Shown when Signed In) -->
+      <div id="profile-section" class="hidden">
+        <p class="green-badge" id="signed-in-summary">Signed In</p>
+        <div class="field mt-md">
+          <label for="profile-name">Author Name (Displayed on shared items)</label>
+          <input id="profile-name" type="text" placeholder="e.g., Anitha Menon" />
+        </div>
+        <div class="field mt-sm">
+          <label for="profile-school">School / Institution</label>
+          <input id="profile-school" type="text" placeholder="e.g., GHSS Thrissur" />
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="signout-btn" class="btn btn-danger">Sign Out</button>
+          <button type="button" id="profile-save-btn" class="btn btn-primary">Save Author Profile</button>
+        </div>
+      </div>
+
+      <div id="auth-error" class="error-banner hidden mt-sm" role="alert"></div>
+    </div>
+  </div>
 
   <!-- Settings Modal -->
   <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
     <div class="modal-card">
       <div class="modal-header">
-        <h2 id="settings-title">Model &amp; Backend Settings</h2>
-        <button type="button" id="close-settings-btn" class="icon-btn" aria-label="Close Settings">✕</button>
+        <h2 id="settings-title">AI Model &amp; Endpoint</h2>
+        <button type="button" id="close-settings-btn" class="icon-btn" aria-label="Close">✕</button>
       </div>
-
       <form id="settings-form">
         <div class="field">
           <label for="setting-model">Gemini Model</label>
           <select id="setting-model">
-            <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Fast Default)</option>
-            <option value="gemini-3.8-flash">gemini-3.8-flash (Balanced / Bilingual)</option>
-            <option value="gemini-4-hydrogen">gemini-4-hydrogen (Complex / Deep Reasoning)</option>
+            <option value="gemini-3.8-flash">gemini-3.8-flash (Recommended for PDFs, Simulators &amp; Malayalam)</option>
+            <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Ultra Fast)</option>
+            <option value="gemini-4-hydrogen">gemini-4-hydrogen (Complex Reasoning)</option>
           </select>
         </div>
-
         <div class="field mt-md">
-          <label for="setting-function-url">Proxy Endpoint (Override Optional)</label>
+          <label for="setting-function-url">Worker Endpoint Override (Optional)</label>
           <input id="setting-function-url" type="text" placeholder="Uses firebase-config.js by default" />
         </div>
-
         <div class="modal-actions">
-          <button type="button" id="reset-settings-btn" class="btn btn-outline">Reset Default</button>
-          <button type="submit" class="btn btn-primary">Save Settings</button>
+          <button type="button" id="reset-settings-btn" class="btn btn-outline">Reset</button>
+          <button type="submit" class="btn btn-primary">Save</button>
         </div>
       </form>
     </div>
   </div>
 
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
-
   <script type="module" src="app.js"></script>
 </body>
 </html>
