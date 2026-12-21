@@ -28,6 +28,7 @@ const THEME_KEY = "lessonquiz_theme_v1";
 
 const state = {
   activeTab: "lesson",
+  authMode: "signin", // "signin" | "signup"
   user: null,
   isAdmin: false,
   profile: {
@@ -79,7 +80,75 @@ function isUserAdmin(user) {
   return Boolean(email && ADMIN_EMAILS.map((e) => e.trim().toLowerCase()).includes(email));
 }
 
-// ==================== FIREBASE & LANDING STATS ====================
+// ==================== HOME PAGE POPUP AUTH (FIXED INVALID-EMAIL) ====================
+function openAuthPopup(mode = "signin") {
+  state.authMode = mode;
+  $("#auth-error").classList.add("hidden");
+  $("#auth-popup-title").textContent = mode === "signup" ? "Teacher Sign Up" : "Teacher Sign In";
+  $("#auth-popup-sub").textContent =
+    mode === "signup"
+      ? "Create your free EDuAI teacher account."
+      : "Sign in to access your EDuAI workspace.";
+  $("#auth-submit-btn").textContent = mode === "signup" ? "Create Account" : "Sign In";
+  $("#toggle-auth-mode-btn").textContent =
+    mode === "signup" ? "Already have an account? Sign In" : "New to EDuAI? Create an account";
+  $("#auth-popup-modal").classList.remove("hidden");
+  $("#email-auth-input").focus();
+}
+
+function closeAuthPopup() {
+  $("#auth-popup-modal").classList.add("hidden");
+}
+
+function validateEmailAndPassword() {
+  const email = $("#email-auth-input").value.trim();
+  const password = $("#email-pass-input").value;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new Error("Please enter a valid email address (e.g., name@gmail.com).");
+  }
+  if (!password || password.length < 6) {
+    throw new Error("Password must be at least 6 characters.");
+  }
+  return { email, password };
+}
+
+async function handlePopupAuthSubmit(e) {
+  e.preventDefault();
+  const errBox = $("#auth-error");
+  errBox.classList.add("hidden");
+  try {
+    const { email, password } = validateEmailAndPassword();
+    if (state.authMode === "signup") {
+      await createUserWithEmailAndPassword(auth, email, password);
+    } else {
+      await signInWithEmailAndPassword(auth, email, password);
+    }
+    closeAuthPopup();
+  } catch (err) {
+    errBox.textContent = err.message;
+    errBox.classList.remove("hidden");
+  }
+}
+
+async function handleGoogleLogin() {
+  const errBox = $("#auth-error");
+  errBox.classList.add("hidden");
+  const provider = new GoogleAuthProvider();
+  try {
+    await signInWithPopup(auth, provider);
+    closeAuthPopup();
+  } catch (err) {
+    if (err.code === "auth/popup-blocked") {
+      await signInWithRedirect(auth, provider);
+    } else {
+      showToast(err.message);
+      errBox.textContent = err.message;
+      errBox.classList.remove("hidden");
+    }
+  }
+}
+
+// ==================== FIREBASE & PORTAL STATS ====================
 function initFirebase() {
   if (!firebaseConfig?.apiKey || firebaseConfig.apiKey.startsWith("YOUR_")) {
     showToast("Configure docs/firebase-config.js first.");
@@ -146,9 +215,12 @@ async function loadPortalStats() {
 }
 
 async function handleFollowPortal() {
-  if (!db || !state.user) return;
+  if (!state.user) {
+    showToast("Teachers: Sign In to follow EDuAI!");
+    return;
+  }
   if (state.profile.following) {
-    showToast("You are already following this portal!");
+    showToast("You are already following EDuAI!");
     return;
   }
   try {
@@ -156,7 +228,7 @@ async function handleFollowPortal() {
     state.profile.following = true;
     await setDoc(doc(db, "users", state.user.uid), { following: true }, { merge: true });
     await loadPortalStats();
-    showToast("Thank you for following LessonQuiz Agent!");
+    showToast("Thank you for following EDuAI!");
   } catch (err) {
     showToast(err.message);
   }
@@ -294,7 +366,7 @@ async function saveToPersonalLibrary(savedType, title, payload) {
   if (!state.user || !db) return;
   const record = {
     id: payload.id || `${savedType}_${Date.now()}`,
-    savedType, // "lesson" | "activity" | "exam" | "textbook"
+    savedType,
     title,
     savedAt: new Date().toISOString(),
     payload
@@ -391,7 +463,7 @@ async function callBackend({ taskType = "accurate", systemPrompt, parts, respons
   return safeParseJson(raw);
 }
 
-// ==================== PDF & IMAGE EXTRACTION (PAGE RANGE OR UNIT) ====================
+// ==================== PDF & IMAGE EXTRACTION ====================
 async function compressImageFileToPart(file, maxWidth = 1150) {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -1111,40 +1183,33 @@ function init() {
   ["#landing-theme-btn", "#desk-theme-btn", "#mob-theme-btn"].forEach((s) => { if ($(s)) $(s).textContent = ico; });
   ["#landing-theme-btn", "#desk-theme-btn", "#mob-theme-btn"].forEach((s) => $(s)?.addEventListener("click", toggleTheme));
 
-  // Landing Auth (No Anonymous Login)
-  $$(".auth-tab-btn").forEach((btn) => {
+  // Home Page Plain-Text Role Tabs (Teachers vs Students)
+  $$(".role-tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      $$(".auth-tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
-      $$(".auth-pane").forEach((p) => p.classList.toggle("hidden", p.id !== `auth-tab-${btn.dataset.authTab}`));
+      const isTeacher = btn.dataset.role === "teachers";
+      $$(".role-tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      $("#teacher-auth-bar").classList.toggle("hidden", !isTeacher);
+      $("#student-home-note").classList.toggle("hidden", isTeacher);
     });
   });
 
-  $("#email-auth-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    $("#auth-error").classList.add("hidden");
-    try { await signInWithEmailAndPassword(auth, $("#email-auth-input").value.trim(), $("#email-pass-input").value); }
-    catch (err) { $("#auth-error").textContent = err.message; $("#auth-error").classList.remove("hidden"); }
+  // Home Page Icon-Based Popup Auth
+  $("#open-signin-btn").addEventListener("click", () => openAuthPopup("signin"));
+  $("#open-signup-btn").addEventListener("click", () => openAuthPopup("signup"));
+  $("#google-quick-btn").addEventListener("click", handleGoogleLogin);
+  $("#close-auth-popup-btn").addEventListener("click", closeAuthPopup);
+  $("#auth-popup-modal").addEventListener("click", (e) => {
+    if (e.target.id === "auth-popup-modal") closeAuthPopup();
   });
-
-  $("#email-signup-btn").addEventListener("click", async () => {
-    $("#auth-error").classList.add("hidden");
-    try { await createUserWithEmailAndPassword(auth, $("#email-auth-input").value.trim(), $("#email-pass-input").value); }
-    catch (err) { $("#auth-error").textContent = err.message; $("#auth-error").classList.remove("hidden"); }
+  $("#toggle-auth-mode-btn").addEventListener("click", () => {
+    openAuthPopup(state.authMode === "signin" ? "signup" : "signin");
   });
+  $("#email-auth-form").addEventListener("submit", handlePopupAuthSubmit);
+  $("#popup-google-btn").addEventListener("click", handleGoogleLogin);
 
-  $("#google-signin-btn").addEventListener("click", async () => {
-    $("#auth-error").classList.add("hidden");
-    const provider = new GoogleAuthProvider();
-    try { await signInWithPopup(auth, provider); }
-    catch (err) {
-      if (err.code === "auth/popup-blocked") await signInWithRedirect(auth, provider);
-      else { $("#auth-error").textContent = err.message; $("#auth-error").classList.remove("hidden"); }
-    }
-  });
-
-  // Sign Out & Follow
+  // Follow & Sign Out
+  ["#landing-follow-btn", "#desk-follow-btn", "#mob-follow-btn"].forEach((s) => $(s).addEventListener("click", handleFollowPortal));
   ["#desk-signout-btn", "#mob-signout-btn"].forEach((s) => $(s).addEventListener("click", () => auth && signOut(auth)));
-  ["#desk-follow-btn", "#mob-follow-btn"].forEach((s) => $(s).addEventListener("click", handleFollowPortal));
 
   // Navigation (Desktop Sidebar + Mobile Bottom Nav)
   $$(".nav-item, .mob-nav-btn").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
@@ -1260,7 +1325,6 @@ function init() {
   $("#shared-exam-search").addEventListener("input", renderSharedExams);
   $("#shared-exam-mode").addEventListener("change", renderSharedExams);
 
-  // Saved Tab Filters
   $("#saved-search").addEventListener("input", renderSavedList);
   $("#saved-filter").addEventListener("change", renderSavedList);
 
