@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>EDuAI — AI Classroom Portal for Teachers and Students</title>
-  <link rel="stylesheet" href="styles.css?v=11" />
+  <link rel="stylesheet" href="styles.css?v=12" />
 </head>
 <body>
   <!-- ==================== LANDING HOME PAGE ==================== -->
@@ -387,9 +387,9 @@
               </div>
 
               <div id="mp-co-group" class="field mt-sm hidden">
-                <label for="mp-co-select">Select CO(s) <span class="muted">(Tip: Start with 1 CO for best depth)</span></label>
-                <select id="mp-co-select" multiple size="4"></select>
-                <small class="muted">Hold Ctrl/Cmd (or tap) to select 1 or multiple COs. Completed COs hide automatically.</small>
+                <label>Select CO(s) <span class="muted">(Tip: Start with 1 CO for best depth)</span></label>
+                <div id="mp-co-list" class="co-checklist"></div>
+                <small class="muted">Completed COs hide automatically after generation.</small>
               </div>
 
               <div class="form-grid-2 mt-sm">
@@ -399,7 +399,8 @@
 
               <div class="field mt-sm">
                 <label for="lesson-manual-topic">Day Focus / Topic</label>
-                <input id="lesson-manual-topic" type="text" placeholder="Specific focus or manual topic..." />
+                <input id="lesson-manual-topic" type="text" placeholder="Type focus or tap a CO suggestion below..." />
+                <div id="mp-topic-suggestions" class="chip-select-list mt-sm"></div>
               </div>
 
               <div class="field mt-sm">
@@ -455,7 +456,9 @@
                   <span id="mp-unit-progress-badge" class="green-badge">0 Micro Plans</span>
                 </div>
                 <div class="action-bar">
-                  <button type="button" id="save-unit-plan-btn" class="btn btn-tangerine btn-sm">📚 Save Combined Unit Plan</button>
+                  <button type="button" id="save-unit-plan-btn" class="btn btn-tangerine btn-sm" disabled>
+                    📚 Save Combined Unit Plan
+                  </button>
                 </div>
               </div>
 
@@ -688,6 +691,6 @@
   </datalist>
 
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
-  <script type="module" src="app.js?v=11"></script>
+  <script type="module" src="app.js?v=12"></script>
 </body>
 </html>
