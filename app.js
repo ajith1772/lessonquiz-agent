@@ -25,18 +25,22 @@ import {
 import { firebaseConfig, GENERATE_FUNCTION_URL, ADMIN_EMAILS } from "./firebase-config.js";
 
 const THEME_KEY = "lessonquiz_theme_v1";
+const FOLLOW_KEY = "eduai_followed_v2";
 
 const state = {
   activeTab: "lesson",
-  authMode: "signin", // "signin" | "signup"
   user: null,
   isAdmin: false,
+  pendingSignupData: null, // Holds Sign-Up profile during Google Sign-Up flow
   profile: {
     name: "",
+    designation: "",
     school: "",
     preferredClass: "",
     preferredSubject: "",
     preferredMedium: "English",
+    assignments: [],
+    signedUp: false,
     following: false
   },
   showAllConcerned: false,
@@ -72,7 +76,7 @@ function showToast(msg) {
   el.className = "toast";
   el.textContent = msg;
   $("#toast-container").appendChild(el);
-  setTimeout(() => el.remove(), 3400);
+  setTimeout(() => el.remove(), 3500);
 }
 
 function isUserAdmin(user) {
@@ -80,68 +84,146 @@ function isUserAdmin(user) {
   return Boolean(email && ADMIN_EMAILS.map((e) => e.trim().toLowerCase()).includes(email));
 }
 
-// ==================== HOME PAGE POPUP AUTH (FIXED INVALID-EMAIL) ====================
-function openAuthPopup(mode = "signin") {
-  state.authMode = mode;
-  $("#auth-error").classList.add("hidden");
-  $("#auth-popup-title").textContent = mode === "signup" ? "Teacher Sign Up" : "Teacher Sign In";
-  $("#auth-popup-sub").textContent =
-    mode === "signup"
-      ? "Create your free EDuAI teacher account."
-      : "Sign in to access your EDuAI workspace.";
-  $("#auth-submit-btn").textContent = mode === "signup" ? "Create Account" : "Sign In";
-  $("#toggle-auth-mode-btn").textContent =
-    mode === "signup" ? "Already have an account? Sign In" : "New to EDuAI? Create an account";
-  $("#auth-popup-modal").classList.remove("hidden");
-  $("#email-auth-input").focus();
+// ==================== SIGN UP & SIGN IN POPUPS ====================
+function addClassSubjectPairRow(defaultCls = "7", defaultSubj = "") {
+  const container = $("#su-pairs-container");
+  const isFirst = container.children.length === 0;
+  const row = document.createElement("div");
+  row.className = "pair-row";
+  row.innerHTML = `
+    <select class="pair-class" required>
+      ${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${String(i + 1) === String(defaultCls) ? "selected" : ""}>Class ${i + 1}</option>`).join("")}
+    </select>
+    <input class="pair-subject" type="text" list="subject-suggestions" value="${escapeHtml(defaultSubj)}" placeholder="Subject (e.g., Basic Science)" required />
+    <button type="button" class="btn btn-danger btn-sm remove-pair-btn ${isFirst ? "hidden" : ""}" title="Remove">✕</button>
+  `;
+  row.querySelector(".remove-pair-btn").addEventListener("click", () => row.remove());
+  container.appendChild(row);
 }
 
-function closeAuthPopup() {
-  $("#auth-popup-modal").classList.add("hidden");
-}
+function readSignupProfileInputs(requirePassword) {
+  const name = $("#su-name").value.trim();
+  const email = $("#su-email").value.trim();
+  const password = $("#su-password").value;
+  const designation = $("#su-designation").value;
+  const school = $("#su-school").value.trim();
+  const medium = $("#su-medium").value;
 
-function validateEmailAndPassword() {
-  const email = $("#email-auth-input").value.trim();
-  const password = $("#email-pass-input").value;
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    throw new Error("Please enter a valid email address (e.g., name@gmail.com).");
-  }
-  if (!password || password.length < 6) {
+  if (!name) throw new Error("Please enter your Full Name.");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Please enter a valid email address.");
+  if (requirePassword && (!password || password.length < 6)) {
     throw new Error("Password must be at least 6 characters.");
   }
-  return { email, password };
+  if (!designation) throw new Error("Please select your Designation.");
+  if (!school) throw new Error("Please enter your School Name.");
+
+  const assignments = $$("#su-pairs-container .pair-row")
+    .map((row) => ({
+      classLevel: row.querySelector(".pair-class").value,
+      subject: row.querySelector(".pair-subject").value.trim()
+    }))
+    .filter((p) => p.subject);
+
+  if (!assignments.length) throw new Error("Please add at least one Class & Subject.");
+
+  return {
+    email,
+    password,
+    profileData: {
+      name,
+      email,
+      designation,
+      school,
+      preferredMedium: medium,
+      assignments,
+      preferredClass: assignments[0].classLevel,
+      preferredSubject: assignments[0].subject,
+      signedUp: true,
+      createdAt: new Date().toISOString()
+    }
+  };
 }
 
-async function handlePopupAuthSubmit(e) {
+function openSignupModal() {
+  $("#su-error").classList.add("hidden");
+  if ($("#su-pairs-container").children.length === 0) addClassSubjectPairRow("7", "");
+  $("#signup-modal").classList.remove("hidden");
+}
+
+function openSigninModal() {
+  $("#si-error").classList.add("hidden");
+  $("#signin-modal").classList.remove("hidden");
+}
+
+async function handleSignupSubmit(e) {
   e.preventDefault();
-  const errBox = $("#auth-error");
+  const errBox = $("#su-error");
   errBox.classList.add("hidden");
   try {
-    const { email, password } = validateEmailAndPassword();
-    if (state.authMode === "signup") {
-      await createUserWithEmailAndPassword(auth, email, password);
-    } else {
-      await signInWithEmailAndPassword(auth, email, password);
-    }
-    closeAuthPopup();
+    const { email, password, profileData } = readSignupProfileInputs(true);
+    state.pendingSignupData = profileData;
+    const cred = await createUserWithEmailAndPassword(auth, email, password);
+    await setDoc(doc(db, "users", cred.user.uid), profileData, { merge: true });
+    state.pendingSignupData = null;
+    $("#signup-modal").classList.add("hidden");
+    showToast("Registration complete! Welcome to EDuAI.");
+  } catch (err) {
+    state.pendingSignupData = null;
+    errBox.textContent = err.message;
+    errBox.classList.remove("hidden");
+  }
+}
+
+async function handleSignupWithGoogle() {
+  const errBox = $("#su-error");
+  errBox.classList.add("hidden");
+  try {
+    const { profileData } = readSignupProfileInputs(false);
+    state.pendingSignupData = profileData;
+    const provider = new GoogleAuthProvider();
+    const cred = await signInWithPopup(auth, provider);
+    await setDoc(
+      doc(db, "users", cred.user.uid),
+      { ...profileData, email: cred.user.email || profileData.email },
+      { merge: true }
+    );
+    state.pendingSignupData = null;
+    $("#signup-modal").classList.add("hidden");
+    showToast("Google account registered!");
+  } catch (err) {
+    state.pendingSignupData = null;
+    errBox.textContent = err.message;
+    errBox.classList.remove("hidden");
+  }
+}
+
+async function handleSigninSubmit(e) {
+  e.preventDefault();
+  const errBox = $("#si-error");
+  errBox.classList.add("hidden");
+  try {
+    const email = $("#si-email").value.trim();
+    const password = $("#si-password").value;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter a valid email address.");
+    if (!password || password.length < 6) throw new Error("Enter your password (min 6 characters).");
+    await signInWithEmailAndPassword(auth, email, password);
+    $("#signin-modal").classList.add("hidden");
   } catch (err) {
     errBox.textContent = err.message;
     errBox.classList.remove("hidden");
   }
 }
 
-async function handleGoogleLogin() {
-  const errBox = $("#auth-error");
+async function handleSigninGoogle() {
+  const errBox = $("#si-error");
   errBox.classList.add("hidden");
   const provider = new GoogleAuthProvider();
   try {
     await signInWithPopup(auth, provider);
-    closeAuthPopup();
   } catch (err) {
     if (err.code === "auth/popup-blocked") {
       await signInWithRedirect(auth, provider);
     } else {
-      showToast(err.message);
       errBox.textContent = err.message;
       errBox.classList.remove("hidden");
     }
@@ -172,12 +254,40 @@ function initFirebase() {
       return;
     }
 
+    // If user just finished Sign Up popup, save/wait for pending profile
+    if (state.pendingSignupData) {
+      await setDoc(doc(db, "users", user.uid), state.pendingSignupData, { merge: true });
+      state.pendingSignupData = null;
+    }
+
+    const profileSnap = await getDoc(doc(db, "users", user.uid));
+    const adminBypass = isUserAdmin(user);
+
+    // Enforce "allow Sign In only after Sign Up"
+    if (!profileSnap.exists() && !adminBypass) {
+      await signOut(auth);
+      $("#signin-modal").classList.add("hidden");
+      openSignupModal();
+      const msg = "Please complete Teacher Sign Up before signing in.";
+      $("#su-error").textContent = msg;
+      $("#su-error").classList.remove("hidden");
+      showToast(msg);
+      return;
+    }
+
     state.user = user;
-    state.isAdmin = isUserAdmin(user);
+    state.isAdmin = adminBypass;
+    if (profileSnap.exists()) {
+      state.profile = { ...state.profile, ...profileSnap.data() };
+    } else {
+      state.profile.name = user.displayName || (user.email ? user.email.split("@")[0] : "Admin");
+    }
+
+    $("#signin-modal").classList.add("hidden");
+    $("#signup-modal").classList.add("hidden");
     $("#landing-view").classList.add("hidden");
     $("#app-shell").classList.remove("hidden");
 
-    await loadUserProfile();
     updateUserUI();
     await Promise.all([loadAllSharedCollections(), loadSavedItems(), loadPortalStats()]);
 
@@ -209,42 +319,33 @@ async function loadPortalStats() {
     $("#stat-exams").textContent = String(exams.length);
     $("#desk-followers-count").textContent = String(followers);
     $("#mob-followers-count").textContent = String(followers);
+
+    if (localStorage.getItem(FOLLOW_KEY) === "1" || state.profile.following) {
+      $("#landing-follow-btn").classList.add("is-following");
+    }
   } catch (err) {
     console.warn("Stats load:", err.message);
   }
 }
 
 async function handleFollowPortal() {
-  if (!state.user) {
-    showToast("Teachers: Sign In to follow EDuAI!");
-    return;
-  }
-  if (state.profile.following) {
+  if (localStorage.getItem(FOLLOW_KEY) === "1" || state.profile.following) {
     showToast("You are already following EDuAI!");
     return;
   }
   try {
     await setDoc(doc(db, "portal_stats", "summary"), { followers: increment(1) }, { merge: true });
-    state.profile.following = true;
-    await setDoc(doc(db, "users", state.user.uid), { following: true }, { merge: true });
+    localStorage.setItem(FOLLOW_KEY, "1");
+    $("#landing-follow-btn").classList.add("is-following");
+    if (state.user) {
+      state.profile.following = true;
+      await setDoc(doc(db, "users", state.user.uid), { following: true }, { merge: true });
+    }
     await loadPortalStats();
     showToast("Thank you for following EDuAI!");
   } catch (err) {
-    showToast(err.message);
-  }
-}
-
-async function loadUserProfile() {
-  if (!db || !state.user) return;
-  try {
-    const snap = await getDoc(doc(db, "users", state.user.uid));
-    if (snap.exists()) {
-      state.profile = { ...state.profile, ...snap.data() };
-    } else {
-      state.profile.name = state.user.displayName || (state.user.email ? state.user.email.split("@")[0] : "Teacher");
-    }
-  } catch (err) {
-    console.warn("Profile load:", err.message);
+    showToast("Unable to update follower count right now.");
+    console.warn(err.message);
   }
 }
 
@@ -256,13 +357,28 @@ function updateUserUI() {
   $("#mob-admin-badge").classList.toggle("hidden", !state.isAdmin);
 }
 
-// ==================== ONBOARDING (CLASS, SUBJECT, MEDIUM) ====================
+// ==================== TEACHING FOCUS SWITCHER ====================
 function openOnboardingModal() {
-  $("#onb-name").value = state.profile.name || state.user?.displayName || "";
+  $("#onb-name").value = state.profile.name || "";
   $("#onb-school").value = state.profile.school || "";
   if (state.profile.preferredClass) $("#onb-class").value = state.profile.preferredClass;
   if (state.profile.preferredSubject) $("#onb-subject").value = state.profile.preferredSubject;
   if (state.profile.preferredMedium) $("#onb-medium").value = state.profile.preferredMedium;
+
+  const chipsBox = $("#onb-registered-chips");
+  chipsBox.innerHTML = "";
+  (state.profile.assignments || []).forEach((pair) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "focus-chip";
+    btn.textContent = `Class ${pair.classLevel} • ${pair.subject}`;
+    btn.addEventListener("click", () => {
+      $("#onb-class").value = pair.classLevel;
+      $("#onb-subject").value = pair.subject;
+    });
+    chipsBox.appendChild(btn);
+  });
+
   $("#onboarding-modal").classList.remove("hidden");
 }
 
@@ -291,8 +407,7 @@ function matchesConcerned(itemMetaOrBook) {
   const clsMatch = String(itemMetaOrBook.classLevel) === String(state.profile.preferredClass);
   const userSubj = state.profile.preferredSubject.trim().toLowerCase();
   const itemSubj = (itemMetaOrBook.subject || "").trim().toLowerCase();
-  const subjMatch = !userSubj || itemSubj.includes(userSubj) || userSubj.includes(itemSubj);
-  return clsMatch && subjMatch;
+  return clsMatch && (!userSubj || itemSubj.includes(userSubj) || userSubj.includes(itemSubj));
 }
 
 // ==================== SHARED & SAVED COLLECTIONS ====================
@@ -330,10 +445,7 @@ function renderAllLists() {
 }
 
 async function adminDeleteSharedItem(colName, itemId) {
-  if (!state.isAdmin) {
-    showToast("Only Admin can delete shared items.");
-    return;
-  }
+  if (!state.isAdmin) { showToast("Admin only."); return; }
   if (!confirm("Admin Delete: Permanently delete this item for all users?")) return;
   try {
     await deleteDoc(doc(db, colName, itemId));
@@ -364,13 +476,7 @@ async function loadSavedItems() {
 
 async function saveToPersonalLibrary(savedType, title, payload) {
   if (!state.user || !db) return;
-  const record = {
-    id: payload.id || `${savedType}_${Date.now()}`,
-    savedType,
-    title,
-    savedAt: new Date().toISOString(),
-    payload
-  };
+  const record = { id: payload.id || `${savedType}_${Date.now()}`, savedType, title, savedAt: new Date().toISOString(), payload };
   await setDoc(doc(db, "users", state.user.uid, "saved", record.id), record);
   await loadSavedItems();
   showToast("Saved to your Saved tab!");
@@ -390,43 +496,24 @@ function renderSavedList() {
 
   const q = $("#saved-search").value.trim().toLowerCase();
   const f = $("#saved-filter").value;
-  const filtered = state.savedItems.filter((item) => {
-    if (f !== "all" && item.savedType !== f) return false;
-    return !q || item.title.toLowerCase().includes(q);
-  });
+  const filtered = state.savedItems.filter((item) => (f === "all" || item.savedType === f) && (!q || item.title.toLowerCase().includes(q)));
 
   const list = $("#saved-list");
-  list.innerHTML = filtered.length ? "" : `<p class="muted">No saved items yet. Click 🔖 Save on any generated or shared item.</p>`;
-
+  list.innerHTML = filtered.length ? "" : `<p class="muted">No saved items yet.</p>`;
   filtered.forEach((item) => {
     const el = document.createElement("div");
     el.className = "library-item";
     el.innerHTML = `
-      <div>
-        <span class="tangerine-badge">${escapeHtml(item.savedType.toUpperCase())}</span>
-        <strong style="margin-left:6px">${escapeHtml(item.title)}</strong>
-        <div class="muted mt-sm">Saved ${new Date(item.savedAt).toLocaleDateString()}</div>
-      </div>
+      <div><span class="tangerine-badge">${escapeHtml(item.savedType.toUpperCase())}</span><strong style="margin-left:6px">${escapeHtml(item.title)}</strong></div>
       <div class="library-item-actions">
         <button type="button" class="btn btn-primary btn-sm open-btn">Open</button>
         <button type="button" class="btn btn-danger btn-sm del-btn">Remove</button>
-      </div>
-    `;
+      </div>`;
     el.querySelector(".open-btn").addEventListener("click", () => {
-      if (item.savedType === "lesson") {
-        renderLessonOutput(item.payload, true);
-        switchTab("lesson");
-      } else if (item.savedType === "activity") {
-        renderActivityOutput(item.payload, true);
-        switchTab("activity");
-      } else if (item.savedType === "exam") {
-        state.showAllExamAnswers = false;
-        renderExamOutput(item.payload, true);
-        switchTab("exam");
-      } else if (item.savedType === "textbook") {
-        renderSelectedTextbook(item.payload);
-        switchTab("textbooks");
-      }
+      if (item.savedType === "lesson") { renderLessonOutput(item.payload, true); switchTab("lesson"); }
+      else if (item.savedType === "activity") { renderActivityOutput(item.payload, true); switchTab("activity"); }
+      else if (item.savedType === "exam") { state.showAllExamAnswers = false; renderExamOutput(item.payload, true); switchTab("exam"); }
+      else if (item.savedType === "textbook") { renderSelectedTextbook(item.payload); switchTab("textbooks"); }
     });
     el.querySelector(".del-btn").addEventListener("click", () => removeSavedItem(item.id));
     list.appendChild(el);
@@ -435,12 +522,7 @@ function renderSavedList() {
 
 // ==================== WORKER GEMINI CALL ====================
 function safeParseJson(text) {
-  const cleaned = String(text || "")
-    .trim()
-    .replace(/^```json\s*/i, "")
-    .replace(/^```\s*/i, "")
-    .replace(/\s*```$/i, "");
-  return JSON.parse(cleaned);
+  return JSON.parse(String(text || "").trim().replace(/^```json\s*/i, "").replace(/^```\s*/i, "").replace(/\s*```$/i, ""));
 }
 
 async function callBackend({ taskType = "accurate", systemPrompt, parts, responseSchema }) {
@@ -486,62 +568,51 @@ async function compressImageFileToPart(file, maxWidth = 1150) {
 async function extractPartsFromPdf(file, pdfMode, pageRangeStr, unitQuery, statusEl) {
   statusEl.textContent = "Loading PDF reader...";
   const pdfjsLib = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.8.69/build/pdf.min.mjs");
-  pdfjsLib.GlobalWorkerOptions.workerSrc =
-    "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.8.69/build/pdf.worker.min.mjs";
-
+  pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.8.69/build/pdf.worker.min.mjs";
   const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
 
   if (pdfMode === "unit" && unitQuery) {
-    statusEl.textContent = `Scanning PDF for "${unitQuery}" across ${pdf.numPages} pages...`;
+    statusEl.textContent = `Scanning PDF for "${unitQuery}"...`;
     const maxScan = Math.min(pdf.numPages, 120);
     const pagesText = [];
     for (let p = 1; p <= maxScan; p++) {
-      const page = await pdf.getPage(p);
-      const tc = await page.getTextContent();
+      const tc = await (await pdf.getPage(p)).getTextContent();
       pagesText.push({ page: p, text: tc.items.map((it) => it.str).join(" ") });
     }
-
-    const qLower = unitQuery.toLowerCase();
-    const matchIndex = pagesText.findIndex((pt) => pt.text.toLowerCase().includes(qLower));
-    if (matchIndex >= 0) {
-      const slice = pagesText.slice(matchIndex, Math.min(pagesText.length, matchIndex + 18));
-      const combined = slice.map((s) => `\n--- Page ${s.page} ---\n${s.text}`).join("");
-      if (combined.replace(/\s+/g, "").length > 200) {
-        return [{ text: combined.slice(0, 120000) }];
-      }
+    const idx = pagesText.findIndex((pt) => pt.text.toLowerCase().includes(unitQuery.toLowerCase()));
+    if (idx >= 0) {
+      const combined = pagesText.slice(idx, Math.min(pagesText.length, idx + 18)).map((s) => `\n--- Page ${s.page} ---\n${s.text}`).join("");
+      if (combined.replace(/\s+/g, "").length > 200) return [{ text: combined.slice(0, 120000) }];
     }
-    throw new Error(`Could not locate selectable text for "${unitQuery}". Try using PDF Page Range (e.g., 1-20) if this PDF is scanned.`);
+    throw new Error(`Could not locate selectable text for "${unitQuery}". Try PDF Page Range.`);
   }
 
   const m = String(pageRangeStr || "").trim().match(/^(\d+)\s*-\s*(\d+)$/);
   const start = m ? Math.max(1, Number(m[1])) : 1;
   const end = m ? Math.min(pdf.numPages, Math.max(start, Number(m[2])), start + 24) : Math.min(pdf.numPages, 20);
-
   statusEl.textContent = `Reading PDF pages ${start}-${end}...`;
   let fullText = "";
   for (let p = start; p <= end; p++) {
-    const page = await pdf.getPage(p);
-    const tc = await page.getTextContent();
+    const tc = await (await pdf.getPage(p)).getTextContent();
     fullText += `\n--- Page ${p} ---\n${tc.items.map((it) => it.str).join(" ")}`;
   }
   if (fullText.replace(/\s+/g, "").length > 300) return [{ text: fullText.slice(0, 120000) }];
 
   const imgEnd = Math.min(end, start + 9);
-  statusEl.textContent = `Scanned PDF — converting pages ${start}-${imgEnd} for Vision AI...`;
+  statusEl.textContent = `Scanned PDF — converting pages ${start}-${imgEnd}...`;
   const parts = [];
   for (let p = start; p <= imgEnd; p++) {
     const page = await pdf.getPage(p);
     const vp = page.getViewport({ scale: 1.35 });
     const canvas = document.createElement("canvas");
-    canvas.width = vp.width;
-    canvas.height = vp.height;
+    canvas.width = vp.width; canvas.height = vp.height;
     await page.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
     parts.push({ inlineData: { mimeType: "image/jpeg", data: canvas.toDataURL("image/jpeg", 0.72).split(",")[1] } });
   }
   return parts;
 }
 
-// ==================== TAB: TEXTBOOKS & COs ====================
+// ==================== TEXTBOOKS, LESSON, ACTIVITY, EXAM ====================
 const TEXTBOOK_SCHEMA = {
   type: "OBJECT",
   properties: {
@@ -550,13 +621,7 @@ const TEXTBOOK_SCHEMA = {
       type: "ARRAY",
       items: {
         type: "OBJECT",
-        properties: {
-          unit_number: { type: "STRING" },
-          unit_title: { type: "STRING" },
-          summary: { type: "STRING" },
-          key_concepts: { type: "ARRAY", items: { type: "STRING" } },
-          cos: { type: "ARRAY", items: { type: "STRING" } }
-        },
+        properties: { unit_number: { type: "STRING" }, unit_title: { type: "STRING" }, summary: { type: "STRING" }, key_concepts: { type: "ARRAY", items: { type: "STRING" } }, cos: { type: "ARRAY", items: { type: "STRING" } } },
         required: ["unit_number", "unit_title", "summary", "key_concepts", "cos"]
       }
     }
@@ -566,72 +631,43 @@ const TEXTBOOK_SCHEMA = {
 
 async function handleTextbookSubmit(e) {
   e.preventDefault();
-  const statusEl = $("#tb-status");
-  const errEl = $("#tb-error");
-  statusEl.classList.add("hidden");
-  errEl.classList.add("hidden");
-
-  const sourceType = $("#tb-source-type").value;
-  const pdfMode = $("#tb-pdf-mode").value;
-  const classLevel = $("#tb-class").value;
-  const subject = $("#tb-subject").value.trim();
-  const medium = $("#tb-medium").value;
-  const title = $("#tb-title").value.trim();
-  const extraNotes = $("#tb-notes").value.trim();
-  const btn = $("#tb-submit-btn");
-  btn.disabled = true;
+  const statusEl = $("#tb-status"), errEl = $("#tb-error");
+  statusEl.classList.add("hidden"); errEl.classList.add("hidden");
+  const sourceType = $("#tb-source-type").value, pdfMode = $("#tb-pdf-mode").value;
+  const classLevel = $("#tb-class").value, subject = $("#tb-subject").value.trim(), medium = $("#tb-medium").value, title = $("#tb-title").value.trim(), extraNotes = $("#tb-notes").value.trim();
+  const btn = $("#tb-submit-btn"); btn.disabled = true;
 
   try {
     statusEl.classList.remove("hidden");
     let parts = [];
     if (sourceType === "pdf") {
-      const file = $("#tb-pdf-file").files[0];
-      if (!file) throw new Error("Please select a PDF file.");
+      const file = $("#tb-pdf-file").files[0]; if (!file) throw new Error("Select a PDF file.");
       parts = await extractPartsFromPdf(file, pdfMode, $("#tb-pdf-pages").value, $("#tb-pdf-unit-query").value.trim(), statusEl);
     } else {
       const files = Array.from($("#tb-images-files").files || []).slice(0, 10);
-      if (!files.length) throw new Error("Please select textbook images.");
+      if (!files.length) throw new Error("Select textbook images.");
       statusEl.textContent = `Compressing ${files.length} image(s)...`;
       parts = await Promise.all(files.map((f) => compressImageFileToPart(f)));
     }
-
-    statusEl.textContent = "Extracting Units & all COs with Gemini AI...";
+    statusEl.textContent = "Extracting Units & all COs...";
     const extracted = await callBackend({
       taskType: "accurate",
-      systemPrompt:
-        "You are an expert SCERT/NCERT curriculum analyzer. Extract EVERY Unit/Chapter in the material, write a rich factual summary, list key_concepts, and extract ALL Course/Learning Outcomes (COs) for EVERY unit (3-6 specific measurable COs per unit, e.g. 'CO1: ...'). Preserve Malayalam terms cleanly if applicable.",
-      parts: [{ text: `Title: ${title}\nClass: ${classLevel}\nSubject: ${subject}\nMedium: ${medium}\n${extraNotes ? `Notes: ${extraNotes}\n` : ""}Extract all Units & COs.` }, ...parts],
+      systemPrompt: "Extract EVERY Unit/Chapter, summary, key_concepts, and ALL COs per unit (3-6 measurable COs per unit, e.g. 'CO1: ...').",
+      parts: [{ text: `Title: ${title}\nClass: ${classLevel}\nSubject: ${subject}\nMedium: ${medium}\n${extraNotes ? `Notes: ${extraNotes}\n` : ""}Extract Units & COs.` }, ...parts],
       responseSchema: TEXTBOOK_SCHEMA
     });
-
-    if (!extracted.units?.length) throw new Error("No units detected in file.");
+    if (!extracted.units?.length) throw new Error("No units detected.");
     const bookRecord = {
-      id: `book_${Date.now()}`,
-      createdAt: new Date().toISOString(),
-      classLevel,
-      subject,
-      medium,
-      title,
-      sourceType: sourceType === "pdf" ? "PDF" : "Images",
-      book_summary: extracted.book_summary || "",
-      units: extracted.units,
-      authorId: state.user.uid,
-      authorName: state.profile.name || state.user.email,
-      authorSchool: state.profile.school || ""
+      id: `book_${Date.now()}`, createdAt: new Date().toISOString(), classLevel, subject, medium, title,
+      sourceType: sourceType === "pdf" ? "PDF" : "Images", book_summary: extracted.book_summary || "", units: extracted.units,
+      authorId: state.user.uid, authorName: state.profile.name || state.user.email, authorSchool: state.profile.school || ""
     };
-
     await setDoc(doc(db, "textbooks", bookRecord.id), bookRecord);
-    await loadAllSharedCollections();
-    await loadPortalStats();
+    await Promise.all([loadAllSharedCollections(), loadPortalStats()]);
     renderSelectedTextbook(bookRecord);
     showToast(`Extracted ${bookRecord.units.length} units & published!`);
-  } catch (err) {
-    errEl.textContent = err.message;
-    errEl.classList.remove("hidden");
-  } finally {
-    statusEl.classList.add("hidden");
-    btn.disabled = false;
-  }
+  } catch (err) { errEl.textContent = err.message; errEl.classList.remove("hidden"); }
+  finally { statusEl.classList.add("hidden"); btn.disabled = false; }
 }
 
 function renderSelectedTextbook(book) {
@@ -640,40 +676,26 @@ function renderSelectedTextbook(book) {
   $("#tb-detail-title").textContent = `${book.title} (Class ${book.classLevel} • ${book.subject})`;
   $("#tb-detail-meta").textContent = `${book.medium} • By ${book.authorName} • ${book.units.length} Units`;
   $("#tb-units-preview").innerHTML = (book.units || []).map((u) => `
-    <div class="unit-card">
-      <h4>Unit ${escapeHtml(u.unit_number)}: ${escapeHtml(u.unit_title)}</h4>
-      <p class="muted">${escapeHtml(u.summary)}</p>
-      ${(u.cos || []).map((co) => `<span class="co-chip">${escapeHtml(co)}</span>`).join("")}
-    </div>`).join("");
+    <div class="unit-card"><h4>Unit ${escapeHtml(u.unit_number)}: ${escapeHtml(u.unit_title)}</h4><p class="muted">${escapeHtml(u.summary)}</p>
+    ${(u.cos || []).map((co) => `<span class="co-chip">${escapeHtml(co)}</span>`).join("")}</div>`).join("");
 }
 
 function renderTextbooksList() {
   const q = $("#tb-search").value.trim().toLowerCase();
-  const filtered = state.textbooks.filter((b) =>
-    matchesConcerned(b) && (!q || `${b.title} ${b.subject} ${b.authorName}`.toLowerCase().includes(q))
-  );
+  const filtered = state.textbooks.filter((b) => matchesConcerned(b) && (!q || `${b.title} ${b.subject} ${b.authorName}`.toLowerCase().includes(q)));
   $("#tb-count-badge").textContent = String(filtered.length);
   const list = $("#tb-list");
   list.innerHTML = filtered.length ? "" : `<p class="muted">No textbooks match your Class/Subject filter.</p>`;
-
   filtered.forEach((b) => {
     const totalCos = (b.units || []).reduce((acc, u) => acc + (u.cos?.length || 0), 0);
-    const el = document.createElement("div");
-    el.className = "library-item";
+    const el = document.createElement("div"); el.className = "library-item";
     el.innerHTML = `
-      <div>
-        <span class="green-badge">Class ${escapeHtml(b.classLevel)} • ${escapeHtml(b.subject)}</span>
-        <strong style="margin-left:6px">${escapeHtml(b.title)}</strong>
-        <div class="muted mt-sm">${b.units.length} Units • ${totalCos} COs • By ${escapeHtml(b.authorName)}</div>
-      </div>
-      <div class="library-item-actions">
-        <button type="button" class="btn btn-primary btn-sm open-btn">View</button>
-        ${state.isAdmin ? `<button type="button" class="btn btn-danger btn-sm admin-del-btn">🗑️</button>` : ""}
-      </div>
-    `;
+      <div><span class="green-badge">Class ${escapeHtml(b.classLevel)} • ${escapeHtml(b.subject)}</span> <strong style="margin-left:6px">${escapeHtml(b.title)}</strong>
+      <div class="muted mt-sm">${b.units.length} Units • ${totalCos} COs • By ${escapeHtml(b.authorName)}</div></div>
+      <div class="library-item-actions"><button type="button" class="btn btn-primary btn-sm open-btn">View</button>
+      ${state.isAdmin ? `<button type="button" class="btn btn-danger btn-sm admin-del-btn">🗑️</button>` : ""}</div>`;
     el.querySelector(".open-btn").addEventListener("click", () => renderSelectedTextbook(b));
-    const delBtn = el.querySelector(".admin-del-btn");
-    if (delBtn) delBtn.addEventListener("click", () => adminDeleteSharedItem("textbooks", b.id));
+    const d = el.querySelector(".admin-del-btn"); if (d) d.addEventListener("click", () => adminDeleteSharedItem("textbooks", b.id));
     list.appendChild(el);
   });
 }
@@ -681,50 +703,25 @@ function renderTextbooksList() {
 function jumpWithBook(tab, prefix) {
   if (!state.selectedTextbook) return;
   const b = state.selectedTextbook;
-  $(`#${prefix}-class`).value = b.classLevel;
-  $(`#${prefix}-subject`).value = b.subject;
-  $(`#${prefix}-medium`).value = b.medium;
-  populateBookDropdown(prefix);
-  $(`#${prefix}-book-select`).value = b.id;
-  renderUnitAndCoPicker(prefix, b.id);
-  switchTab(tab);
+  $(`#${prefix}-class`).value = b.classLevel; $(`#${prefix}-subject`).value = b.subject; $(`#${prefix}-medium`).value = b.medium;
+  populateBookDropdown(prefix); $(`#${prefix}-book-select`).value = b.id; renderUnitAndCoPicker(prefix, b.id); switchTab(tab);
 }
 
-// ==================== TEXTBOOK -> UNIT -> CO PICKERS ====================
 function populateBookDropdown(prefix) {
-  const cls = $(`#${prefix}-class`).value;
-  const subj = $(`#${prefix}-subject`).value.trim().toLowerCase();
-  const sel = $(`#${prefix}-book-select`);
-  const prev = sel.value;
-  const matching = state.textbooks.filter((b) =>
-    String(b.classLevel) === String(cls) && (!subj || b.subject.toLowerCase().includes(subj) || subj.includes(b.subject.toLowerCase()))
-  );
+  const cls = $(`#${prefix}-class`).value, subj = $(`#${prefix}-subject`).value.trim().toLowerCase(), sel = $(`#${prefix}-book-select`), prev = sel.value;
+  const matching = state.textbooks.filter((b) => String(b.classLevel) === String(cls) && (!subj || b.subject.toLowerCase().includes(subj) || subj.includes(b.subject.toLowerCase())));
   sel.innerHTML = `<option value="">-- Manual Topic --</option>`;
-  matching.forEach((b) => {
-    const o = document.createElement("option");
-    o.value = b.id;
-    o.textContent = `${b.title} (${b.units.length} Units)`;
-    sel.appendChild(o);
-  });
+  matching.forEach((b) => { const o = document.createElement("option"); o.value = b.id; o.textContent = `${b.title} (${b.units.length} Units)`; sel.appendChild(o); });
   if (matching.some((b) => b.id === prev)) sel.value = prev;
 }
-
-function refreshAllBookDropdowns() {
-  ["lesson", "act", "exam"].forEach(populateBookDropdown);
-}
+function refreshAllBookDropdowns() { ["lesson", "act", "exam"].forEach(populateBookDropdown); }
 
 function renderUnitAndCoPicker(prefix, bookId) {
-  const box = $(`#${prefix}-unit-co-box`);
-  const uList = $(`#${prefix}-units-list`);
-  const cList = $(`#${prefix}-cos-list`);
-  const book = state.textbooks.find((b) => b.id === bookId);
+  const box = $(`#${prefix}-unit-co-box`), uList = $(`#${prefix}-units-list`), cList = $(`#${prefix}-cos-list`), book = state.textbooks.find((b) => b.id === bookId);
   if (!book) { box.classList.add("hidden"); uList.innerHTML = ""; cList.innerHTML = ""; return; }
-
-  box.classList.remove("hidden");
-  uList.innerHTML = "";
+  box.classList.remove("hidden"); uList.innerHTML = "";
   book.units.forEach((u, idx) => {
-    const lbl = document.createElement("label");
-    lbl.className = "picker-item";
+    const lbl = document.createElement("label"); lbl.className = "picker-item";
     lbl.innerHTML = `<input type="checkbox" value="${idx}" ${idx === 0 ? "checked" : ""}/> <span>U${escapeHtml(u.unit_number)}: ${escapeHtml(u.unit_title)}</span>`;
     lbl.querySelector("input").addEventListener("change", () => syncCos(prefix, book));
     uList.appendChild(lbl);
@@ -733,17 +730,13 @@ function renderUnitAndCoPicker(prefix, bookId) {
 }
 
 function syncCos(prefix, book) {
-  const idxs = $$(`#${prefix}-units-list input:checked`).map((e) => Number(e.value));
-  const cList = $(`#${prefix}-cos-list`);
+  const idxs = $$(`#${prefix}-units-list input:checked`).map((e) => Number(e.value)), cList = $(`#${prefix}-cos-list`);
   cList.innerHTML = "";
-  idxs.forEach((i) => {
-    (book.units[i]?.cos || []).forEach((co) => {
-      const lbl = document.createElement("label");
-      lbl.className = "picker-item";
-      lbl.innerHTML = `<input type="checkbox" value="${escapeHtml(co)}" checked/> <span>${escapeHtml(co)}</span>`;
-      cList.appendChild(lbl);
-    });
-  });
+  idxs.forEach((i) => (book.units[i]?.cos || []).forEach((co) => {
+    const lbl = document.createElement("label"); lbl.className = "picker-item";
+    lbl.innerHTML = `<input type="checkbox" value="${escapeHtml(co)}" checked/> <span>${escapeHtml(co)}</span>`;
+    cList.appendChild(lbl);
+  }));
 }
 
 function getBookCtx(prefix) {
@@ -754,26 +747,12 @@ function getBookCtx(prefix) {
   return { book, units, cos };
 }
 
-// ==================== LESSON PLANNER ====================
 const LESSON_SCHEMA = {
   type: "OBJECT",
   properties: {
-    title: { type: "STRING" },
-    mapped_units: { type: "ARRAY", items: { type: "STRING" } },
-    mapped_cos: { type: "ARRAY", items: { type: "STRING" } },
-    learning_objectives: { type: "ARRAY", items: { type: "STRING" } },
+    title: { type: "STRING" }, mapped_units: { type: "ARRAY", items: { type: "STRING" } }, mapped_cos: { type: "ARRAY", items: { type: "STRING" } }, learning_objectives: { type: "ARRAY", items: { type: "STRING" } },
     warm_up: { type: "OBJECT", properties: { duration_mins: { type: "INTEGER" }, activity: { type: "STRING" } }, required: ["duration_mins", "activity"] },
-    teaching_manual_steps: {
-      type: "ARRAY",
-      items: {
-        type: "OBJECT",
-        properties: {
-          step_title: { type: "STRING" }, duration_mins: { type: "INTEGER" },
-          teacher_activity: { type: "STRING" }, student_activity: { type: "STRING" }, blackboard_or_tlm: { type: "STRING" }
-        },
-        required: ["step_title", "duration_mins", "teacher_activity", "student_activity", "blackboard_or_tlm"]
-      }
-    },
+    teaching_manual_steps: { type: "ARRAY", items: { type: "OBJECT", properties: { step_title: { type: "STRING" }, duration_mins: { type: "INTEGER" }, teacher_activity: { type: "STRING" }, student_activity: { type: "STRING" }, blackboard_or_tlm: { type: "STRING" } }, required: ["step_title", "duration_mins", "teacher_activity", "student_activity", "blackboard_or_tlm"] } },
     discussion_prompt: { type: "STRING" },
     exit_ticket: { type: "ARRAY", items: { type: "OBJECT", properties: { question: { type: "STRING" }, answer: { type: "STRING" } }, required: ["question", "answer"] } },
     homework: { type: "STRING" }
@@ -783,39 +762,24 @@ const LESSON_SCHEMA = {
 
 async function handleLessonSubmit(e) {
   e.preventDefault();
-  const errBox = $("#lesson-error");
-  errBox.classList.add("hidden");
-  const ctx = getBookCtx("lesson");
-  const manualTopic = $("#lesson-manual-topic").value.trim();
+  const errBox = $("#lesson-error"); errBox.classList.add("hidden");
+  const ctx = getBookCtx("lesson"), manualTopic = $("#lesson-manual-topic").value.trim();
   if (!ctx && !manualTopic) { errBox.textContent = "Select a Textbook or enter a Topic."; errBox.classList.remove("hidden"); return; }
-
   const meta = {
-    classLevel: $("#lesson-class").value,
-    subject: $("#lesson-subject").value.trim(),
-    medium: $("#lesson-medium").value,
-    dayLabel: $("#lesson-day").value.trim(),
-    duration: Number($("#lesson-duration").value) || 40,
+    classLevel: $("#lesson-class").value, subject: $("#lesson-subject").value.trim(), medium: $("#lesson-medium").value,
+    dayLabel: $("#lesson-day").value.trim(), duration: Number($("#lesson-duration").value) || 40,
     resources: $$('input[name="lesson-resource"]:checked').map((x) => x.value).join(", ") || "Blackboard",
     topic: manualTopic || ctx.units.map((u) => u.unit_title).join(", ")
   };
-
-  const btn = $("#lesson-submit-btn");
-  btn.disabled = true; btn.textContent = "Generating...";
+  const btn = $("#lesson-submit-btn"); btn.disabled = true; btn.textContent = "Generating...";
   try {
     const res = await callBackend({
       taskType: meta.medium === "English" ? "fast" : "accurate",
       systemPrompt: "Create a practical, timed one-day Lesson Plan & Teaching Manual aligned to the selected Units and COs.",
-      parts: [{
-        text: `Class: ${meta.classLevel}\nSubject: ${meta.subject}\nMedium: ${meta.medium}\nDay: ${meta.dayLabel}\nDuration: ${meta.duration} mins\nResources: ${meta.resources}\nTopic: ${meta.topic}\n` +
-          (ctx ? `\nUnits:\n${ctx.units.map((u) => `Unit ${u.unit_number} (${u.unit_title}): ${u.summary}`).join("\n")}\nCOs:\n${ctx.cos.join("\n")}` : "")
-      }],
+      parts: [{ text: `Class: ${meta.classLevel}\nSubject: ${meta.subject}\nMedium: ${meta.medium}\nDay: ${meta.dayLabel}\nDuration: ${meta.duration} mins\nResources: ${meta.resources}\nTopic: ${meta.topic}\n${ctx ? `\nUnits:\n${ctx.units.map((u) => `Unit ${u.unit_number} (${u.unit_title}): ${u.summary}`).join("\n")}\nCOs:\n${ctx.cos.join("\n")}` : ""}` }],
       responseSchema: LESSON_SCHEMA
     });
-
-    state.currentLesson = {
-      id: `lesson_${Date.now()}`, createdAt: new Date().toISOString(), meta, plan: res,
-      authorId: state.user.uid, authorName: state.profile.name || state.user.email, authorSchool: state.profile.school || ""
-    };
+    state.currentLesson = { id: `lesson_${Date.now()}`, createdAt: new Date().toISOString(), meta, plan: res, authorId: state.user.uid, authorName: state.profile.name || state.user.email, authorSchool: state.profile.school || "" };
     renderLessonOutput(state.currentLesson, false);
   } catch (err) { errBox.textContent = err.message; errBox.classList.remove("hidden"); }
   finally { btn.disabled = false; btn.textContent = "Generate Day Lesson Plan"; }
@@ -835,85 +799,51 @@ function renderLessonOutput(rec, isPub) {
     <div class="lesson-section"><h4>Objectives</h4><ul>${(plan.learning_objectives || []).map((o) => `<li>${escapeHtml(o)}</li>`).join("")}</ul></div>
     <div class="lesson-section"><div class="lesson-section-header"><h4>Warm-Up</h4><span class="tangerine-badge">${escapeHtml(plan.warm_up?.duration_mins)}m</span></div><p>${escapeHtml(plan.warm_up?.activity)}</p></div>
     <div class="lesson-section"><h4>Teaching Manual</h4>${(plan.teaching_manual_steps || []).map((s, i) => `
-      <div class="lesson-step-card">
-        <div class="lesson-section-header"><strong>Step ${i + 1}: ${escapeHtml(s.step_title)}</strong><span class="tangerine-badge">${escapeHtml(s.duration_mins)}m</span></div>
-        <div class="lesson-step-grid"><div><strong>Teacher:</strong> ${escapeHtml(s.teacher_activity)}</div><div><strong>Student:</strong> ${escapeHtml(s.student_activity)}</div></div>
-        <small class="muted">TLM/Board: ${escapeHtml(s.blackboard_or_tlm)}</small>
-      </div>`).join("")}</div>
+      <div class="lesson-step-card"><div class="lesson-section-header"><strong>Step ${i + 1}: ${escapeHtml(s.step_title)}</strong><span class="tangerine-badge">${escapeHtml(s.duration_mins)}m</span></div>
+      <div class="lesson-step-grid"><div><strong>Teacher:</strong> ${escapeHtml(s.teacher_activity)}</div><div><strong>Student:</strong> ${escapeHtml(s.student_activity)}</div></div>
+      <small class="muted">TLM/Board: ${escapeHtml(s.blackboard_or_tlm)}</small></div>`).join("")}</div>
     <div class="lesson-section"><h4>Exit Ticket</h4><ol>${(plan.exit_ticket || []).map((q) => `<li>${escapeHtml(q.question)} <span class="muted">(${escapeHtml(q.answer)})</span></li>`).join("")}</ol></div>
-    <div class="lesson-section"><h4>Homework</h4><p>${escapeHtml(plan.homework)}</p></div>
-  `;
+    <div class="lesson-section"><h4>Homework</h4><p>${escapeHtml(plan.homework)}</p></div>`;
 }
 
 function renderSharedLessons() {
   const q = $("#shared-lessons-search").value.trim().toLowerCase();
   const filtered = state.sharedLessons.filter((l) => matchesConcerned(l.meta) && (!q || `${l.plan.title} ${l.authorName}`.toLowerCase().includes(q)));
-  const list = $("#shared-lessons-list");
-  list.innerHTML = filtered.length ? "" : `<p class="muted">No shared lesson plans match your filter.</p>`;
+  const list = $("#shared-lessons-list"); list.innerHTML = filtered.length ? "" : `<p class="muted">No shared lesson plans match your filter.</p>`;
   filtered.forEach((item) => {
-    const el = document.createElement("div");
-    el.className = "library-item";
+    const el = document.createElement("div"); el.className = "library-item";
     el.innerHTML = `
-      <div>
-        <span class="green-badge">Class ${escapeHtml(item.meta.classLevel)} • ${escapeHtml(item.meta.subject)}</span>
-        <strong style="margin-left:6px">${escapeHtml(item.meta.dayLabel)}: ${escapeHtml(item.plan.title)}</strong>
-        <div class="muted mt-sm">By ${escapeHtml(item.authorName)}</div>
-      </div>
-      <div class="library-item-actions">
-        <button type="button" class="btn btn-primary btn-sm open-btn">Open</button>
-        ${state.isAdmin ? `<button type="button" class="btn btn-danger btn-sm admin-del-btn">🗑️</button>` : ""}
-      </div>`;
+      <div><span class="green-badge">Class ${escapeHtml(item.meta.classLevel)} • ${escapeHtml(item.meta.subject)}</span> <strong style="margin-left:6px">${escapeHtml(item.meta.dayLabel)}: ${escapeHtml(item.plan.title)}</strong>
+      <div class="muted mt-sm">By ${escapeHtml(item.authorName)}</div></div>
+      <div class="library-item-actions"><button type="button" class="btn btn-primary btn-sm open-btn">Open</button>${state.isAdmin ? `<button type="button" class="btn btn-danger btn-sm admin-del-btn">🗑️</button>` : ""}</div>`;
     el.querySelector(".open-btn").addEventListener("click", () => renderLessonOutput(item, true));
-    const d = el.querySelector(".admin-del-btn");
-    if (d) d.addEventListener("click", () => adminDeleteSharedItem("shared_lessons", item.id));
+    const d = el.querySelector(".admin-del-btn"); if (d) d.addEventListener("click", () => adminDeleteSharedItem("shared_lessons", item.id));
     list.appendChild(el);
   });
 }
 
-// ==================== ACTIVITY & WORKSHEET ====================
 const ACTIVITY_SCHEMA = {
   type: "OBJECT",
-  properties: {
-    title: { type: "STRING" }, objective: { type: "STRING" }, teacher_instructions: { type: "STRING" },
-    student_steps: { type: "ARRAY", items: { type: "STRING" } },
-    interactive_html: { type: "STRING" }, printable_content: { type: "STRING" }, answer_key: { type: "STRING" }
-  },
+  properties: { title: { type: "STRING" }, objective: { type: "STRING" }, teacher_instructions: { type: "STRING" }, student_steps: { type: "ARRAY", items: { type: "STRING" } }, interactive_html: { type: "STRING" }, printable_content: { type: "STRING" }, answer_key: { type: "STRING" } },
   required: ["title", "objective", "teacher_instructions", "student_steps", "interactive_html", "printable_content", "answer_key"]
 };
 
 async function handleActivitySubmit(e) {
   e.preventDefault();
-  const errBox = $("#act-error");
-  errBox.classList.add("hidden");
-  const ctx = getBookCtx("act");
-  const topic = $("#act-topic").value.trim() || ctx?.units.map((u) => u.unit_title).join(", ") || "";
+  const errBox = $("#act-error"); errBox.classList.add("hidden");
+  const ctx = getBookCtx("act"), topic = $("#act-topic").value.trim() || ctx?.units.map((u) => u.unit_title).join(", ") || "";
   if (!topic) { errBox.textContent = "Select a Textbook or enter a Topic."; errBox.classList.remove("hidden"); return; }
-
-  const meta = {
-    classLevel: $("#act-class").value, subject: $("#act-subject").value.trim(),
-    medium: $("#act-medium").value, type: $("#act-type").value, topic, instructions: $("#act-instructions").value.trim()
-  };
-
-  const btn = $("#act-submit-btn");
-  btn.disabled = true; btn.textContent = "Creating...";
+  const meta = { classLevel: $("#act-class").value, subject: $("#act-subject").value.trim(), medium: $("#act-medium").value, type: $("#act-type").value, topic, instructions: $("#act-instructions").value.trim() };
+  const btn = $("#act-submit-btn"); btn.disabled = true; btn.textContent = "Creating...";
   try {
     const isWidget = ["Interactive Game", "Puzzle", "Interactive Simulator", "Image / SVG Diagram"].includes(meta.type);
     const res = await callBackend({
       taskType: isWidget || meta.medium !== "English" ? "accurate" : "fast",
-      systemPrompt: isWidget
-        ? "Generate a complete self-contained single-file HTML5+CSS+JS interactive widget/SVG in interactive_html with NO external URLs/CDNs, responsive & fun."
-        : "Leave interactive_html empty and put rich structured content in printable_content.",
-      parts: [{
-        text: `Type: ${meta.type}\nClass: ${meta.classLevel}\nSubject: ${meta.subject}\nMedium: ${meta.medium}\nTopic: ${meta.topic}\n${meta.instructions ? `Notes: ${meta.instructions}\n` : ""}` +
-          (ctx ? `\nUnits:\n${ctx.units.map((u) => u.summary).join("\n")}\nCOs:\n${ctx.cos.join("\n")}` : "")
-      }],
+      systemPrompt: isWidget ? "Generate a complete self-contained single-file HTML5+CSS+JS interactive widget/SVG in interactive_html with NO external URLs/CDNs, responsive & fun." : "Leave interactive_html empty and put rich structured content in printable_content.",
+      parts: [{ text: `Type: ${meta.type}\nClass: ${meta.classLevel}\nSubject: ${meta.subject}\nMedium: ${meta.medium}\nTopic: ${meta.topic}\n${meta.instructions ? `Notes: ${meta.instructions}\n` : ""}${ctx ? `\nUnits:\n${ctx.units.map((u) => u.summary).join("\n")}\nCOs:\n${ctx.cos.join("\n")}` : ""}` }],
       responseSchema: ACTIVITY_SCHEMA
     });
-
-    state.currentActivity = {
-      id: `act_${Date.now()}`, createdAt: new Date().toISOString(), meta, activity: res,
-      authorId: state.user.uid, authorName: state.profile.name || state.user.email, authorSchool: state.profile.school || ""
-    };
+    state.currentActivity = { id: `act_${Date.now()}`, createdAt: new Date().toISOString(), meta, activity: res, authorId: state.user.uid, authorName: state.profile.name || state.user.email, authorSchool: state.profile.school || "" };
     renderActivityOutput(state.currentActivity, false);
   } catch (err) { errBox.textContent = err.message; errBox.classList.remove("hidden"); }
   finally { btn.disabled = false; btn.textContent = "Generate Activity / Worksheet"; }
@@ -927,7 +857,6 @@ function renderActivityOutput(rec, isPub) {
   $("#act-meta-summary").textContent = `${meta.type} • Class ${meta.classLevel} • ${meta.subject} • By ${rec.authorName}`;
   $("#act-author-badge").textContent = isPub ? `Shared by ${rec.authorName}` : "Draft";
   const hasWidget = activity.interactive_html && activity.interactive_html.trim().length > 20;
-
   $("#act-preview-container").innerHTML = `
     <h3>${escapeHtml(activity.title)}</h3>
     <p><strong>Objective:</strong> ${escapeHtml(activity.objective)}</p>
@@ -935,8 +864,7 @@ function renderActivityOutput(rec, isPub) {
     <div id="act-sandbox-slot"></div>
     <div class="lesson-section"><h4>Steps</h4><ol>${(activity.student_steps || []).map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ol></div>
     <div class="lesson-section"><h4>Content</h4><pre style="white-space:pre-wrap;font-family:inherit">${escapeHtml(activity.printable_content)}</pre></div>
-    <div class="lesson-section"><h4>Answer Key</h4><pre style="white-space:pre-wrap;font-family:inherit">${escapeHtml(activity.answer_key)}</pre></div>
-  `;
+    <div class="lesson-section"><h4>Answer Key</h4><pre style="white-space:pre-wrap;font-family:inherit">${escapeHtml(activity.answer_key)}</pre></div>`;
   if (hasWidget) {
     $("#act-sandbox-slot").innerHTML = `<div class="sandbox-wrap no-print"><div class="sandbox-bar"><span>Interactive ${escapeHtml(meta.type)}</span></div><iframe id="act-iframe" class="sandbox-frame" sandbox="allow-scripts"></iframe></div>`;
     $("#act-iframe").srcdoc = activity.interactive_html;
@@ -944,49 +872,25 @@ function renderActivityOutput(rec, isPub) {
 }
 
 function renderSharedActivities() {
-  const q = $("#shared-act-search").value.trim().toLowerCase();
-  const tf = $("#shared-act-type").value;
-  const filtered = state.sharedActivities.filter((a) =>
-    matchesConcerned(a.meta) && (tf === "all" || a.meta.type === tf) && (!q || `${a.activity.title} ${a.authorName}`.toLowerCase().includes(q))
-  );
-  const list = $("#shared-act-list");
-  list.innerHTML = filtered.length ? "" : `<p class="muted">No shared activities match your filter.</p>`;
+  const q = $("#shared-act-search").value.trim().toLowerCase(), tf = $("#shared-act-type").value;
+  const filtered = state.sharedActivities.filter((a) => matchesConcerned(a.meta) && (tf === "all" || a.meta.type === tf) && (!q || `${a.activity.title} ${a.authorName}`.toLowerCase().includes(q)));
+  const list = $("#shared-act-list"); list.innerHTML = filtered.length ? "" : `<p class="muted">No shared activities match your filter.</p>`;
   filtered.forEach((item) => {
-    const el = document.createElement("div");
-    el.className = "library-item";
+    const el = document.createElement("div"); el.className = "library-item";
     el.innerHTML = `
-      <div>
-        <span class="tangerine-badge">${escapeHtml(item.meta.type)}</span>
-        <strong style="margin-left:6px">${escapeHtml(item.activity.title)}</strong>
-        <div class="muted mt-sm">Class ${escapeHtml(item.meta.classLevel)} • By ${escapeHtml(item.authorName)}</div>
-      </div>
-      <div class="library-item-actions">
-        <button type="button" class="btn btn-primary btn-sm open-btn">Open</button>
-        ${state.isAdmin ? `<button type="button" class="btn btn-danger btn-sm admin-del-btn">🗑️</button>` : ""}
-      </div>`;
+      <div><span class="tangerine-badge">${escapeHtml(item.meta.type)}</span> <strong style="margin-left:6px">${escapeHtml(item.activity.title)}</strong>
+      <div class="muted mt-sm">Class ${escapeHtml(item.meta.classLevel)} • By ${escapeHtml(item.authorName)}</div></div>
+      <div class="library-item-actions"><button type="button" class="btn btn-primary btn-sm open-btn">Open</button>${state.isAdmin ? `<button type="button" class="btn btn-danger btn-sm admin-del-btn">🗑️</button>` : ""}</div>`;
     el.querySelector(".open-btn").addEventListener("click", () => renderActivityOutput(item, true));
-    const d = el.querySelector(".admin-del-btn");
-    if (d) d.addEventListener("click", () => adminDeleteSharedItem("shared_activities", item.id));
+    const d = el.querySelector(".admin-del-btn"); if (d) d.addEventListener("click", () => adminDeleteSharedItem("shared_activities", item.id));
     list.appendChild(el);
   });
 }
 
-// ==================== EXAM & QUIZ ====================
 const QUIZ_SCHEMA = {
   type: "OBJECT",
   properties: {
-    questions: {
-      type: "ARRAY",
-      items: {
-        type: "OBJECT",
-        properties: {
-          subject: { type: "STRING" }, question: { type: "STRING" },
-          option_a: { type: "STRING" }, option_b: { type: "STRING" }, option_c: { type: "STRING" }, option_d: { type: "STRING" },
-          correct_answer: { type: "STRING", enum: ["A", "B", "C", "D"] }, explanation: { type: "STRING" }, image_url: { type: "STRING" }
-        },
-        required: ["subject", "question", "option_a", "option_b", "option_c", "option_d", "correct_answer", "explanation", "image_url"]
-      }
-    }
+    questions: { type: "ARRAY", items: { type: "OBJECT", properties: { subject: { type: "STRING" }, question: { type: "STRING" }, option_a: { type: "STRING" }, option_b: { type: "STRING" }, option_c: { type: "STRING" }, option_d: { type: "STRING" }, correct_answer: { type: "STRING", enum: ["A", "B", "C", "D"] }, explanation: { type: "STRING" }, image_url: { type: "STRING" } }, required: ["subject", "question", "option_a", "option_b", "option_c", "option_d", "correct_answer", "explanation", "image_url"] } }
   },
   required: ["questions"]
 };
@@ -994,59 +898,26 @@ const QUIZ_SCHEMA = {
 const EXAM_PAPER_SCHEMA = {
   type: "OBJECT",
   properties: {
-    exam_title: { type: "STRING" }, total_marks: { type: "INTEGER" }, time_allowed: { type: "STRING" },
-    general_instructions: { type: "ARRAY", items: { type: "STRING" } },
-    sections: {
-      type: "ARRAY",
-      items: {
-        type: "OBJECT",
-        properties: {
-          section_name: { type: "STRING" }, section_instructions: { type: "STRING" },
-          questions: { type: "ARRAY", items: { type: "OBJECT", properties: { q_no: { type: "STRING" }, question: { type: "STRING" }, co_mapped: { type: "STRING" }, marks: { type: "INTEGER" }, answer: { type: "STRING" } }, required: ["q_no", "question", "co_mapped", "marks", "answer"] } }
-        },
-        required: ["section_name", "section_instructions", "questions"]
-      }
-    }
+    exam_title: { type: "STRING" }, total_marks: { type: "INTEGER" }, time_allowed: { type: "STRING" }, general_instructions: { type: "ARRAY", items: { type: "STRING" } },
+    sections: { type: "ARRAY", items: { type: "OBJECT", properties: { section_name: { type: "STRING" }, section_instructions: { type: "STRING" }, questions: { type: "ARRAY", items: { type: "OBJECT", properties: { q_no: { type: "STRING" }, question: { type: "STRING" }, co_mapped: { type: "STRING" }, marks: { type: "INTEGER" }, answer: { type: "STRING" } }, required: ["q_no", "question", "co_mapped", "marks", "answer"] } } }, required: ["section_name", "section_instructions", "questions"] } }
   },
   required: ["exam_title", "total_marks", "time_allowed", "general_instructions", "sections"]
 };
 
 async function handleExamSubmit(e) {
   e.preventDefault();
-  const errBox = $("#exam-error");
-  errBox.classList.add("hidden");
-  const mode = $("#exam-mode").value;
-  const ctx = getBookCtx("exam");
-  const topic = $("#exam-topic").value.trim() || ctx?.units.map((u) => u.unit_title).join(", ") || "Assessment";
-
-  const meta = {
-    mode, classLevel: $("#exam-class").value, subject: $("#exam-subject").value.trim(),
-    medium: $("#exam-medium").value, topic, qCount: Number($("#exam-q-count").value) || 10,
-    difficulty: $("#exam-difficulty").value, examTitle: $("#exam-title").value.trim(),
-    totalMarks: Number($("#exam-marks").value) || 40, timeAllowed: $("#exam-time").value.trim(), notes: $("#exam-notes").value.trim()
-  };
-
-  const btn = $("#exam-submit-btn");
-  btn.disabled = true; btn.textContent = "Generating...";
+  const errBox = $("#exam-error"); errBox.classList.add("hidden");
+  const mode = $("#exam-mode").value, ctx = getBookCtx("exam"), topic = $("#exam-topic").value.trim() || ctx?.units.map((u) => u.unit_title).join(", ") || "Assessment";
+  const meta = { mode, classLevel: $("#exam-class").value, subject: $("#exam-subject").value.trim(), medium: $("#exam-medium").value, topic, qCount: Number($("#exam-q-count").value) || 10, difficulty: $("#exam-difficulty").value, examTitle: $("#exam-title").value.trim(), totalMarks: Number($("#exam-marks").value) || 40, timeAllowed: $("#exam-time").value.trim(), notes: $("#exam-notes").value.trim() };
+  const btn = $("#exam-submit-btn"); btn.disabled = true; btn.textContent = "Generating...";
   try {
     const contextText = (ctx ? `\nUnits:\n${ctx.units.map((u) => u.summary).join("\n")}\nCOs:\n${ctx.cos.join("\n")}` : "") + (meta.notes ? `\nNotes:\n${meta.notes}` : "");
     const author = { authorId: state.user.uid, authorName: state.profile.name || state.user.email, authorSchool: state.profile.school || "" };
-
     if (mode === "quiz") {
-      const res = await callBackend({
-        taskType: meta.medium === "English" ? "fast" : "accurate",
-        systemPrompt: "Generate clean MCQs with 4 distinct options, 1 correct_answer (A/B/C/D), and empty image_url.",
-        parts: [{ text: `Generate ${meta.qCount} MCQs for Class ${meta.classLevel} ${meta.subject} (${meta.medium}, ${meta.difficulty}) on ${meta.topic}.${contextText}` }],
-        responseSchema: QUIZ_SCHEMA
-      });
+      const res = await callBackend({ taskType: meta.medium === "English" ? "fast" : "accurate", systemPrompt: "Generate clean MCQs with 4 distinct options, 1 correct_answer (A/B/C/D), and empty image_url.", parts: [{ text: `Generate ${meta.qCount} MCQs for Class ${meta.classLevel} ${meta.subject} (${meta.medium}, ${meta.difficulty}) on ${meta.topic}.${contextText}` }], responseSchema: QUIZ_SCHEMA });
       state.currentExam = { id: `exam_${Date.now()}`, createdAt: new Date().toISOString(), mode: "quiz", meta, questions: res.questions || [], ...author };
     } else {
-      const res = await callBackend({
-        taskType: "accurate",
-        systemPrompt: "Create a structured multi-section Question Paper whose section marks sum exactly to total_marks, mapping every question to a CO.",
-        parts: [{ text: `Exam: ${meta.examTitle}\nClass ${meta.classLevel} ${meta.subject} (${meta.medium})\nMarks: ${meta.totalMarks}\nTime: ${meta.timeAllowed}\nTopic: ${meta.topic}${contextText}` }],
-        responseSchema: EXAM_PAPER_SCHEMA
-      });
+      const res = await callBackend({ taskType: "accurate", systemPrompt: "Create a structured multi-section Question Paper whose section marks sum exactly to total_marks, mapping every question to a CO.", parts: [{ text: `Exam: ${meta.examTitle}\nClass ${meta.classLevel} ${meta.subject} (${meta.medium})\nMarks: ${meta.totalMarks}\nTime: ${meta.timeAllowed}\nTopic: ${meta.topic}${contextText}` }], responseSchema: EXAM_PAPER_SCHEMA });
       state.currentExam = { id: `exam_${Date.now()}`, createdAt: new Date().toISOString(), mode: "exam", meta, paper: res, ...author };
     }
     state.showAllExamAnswers = false;
@@ -1064,14 +935,11 @@ function renderExamOutput(rec, isPub) {
   $("#exam-output-title").textContent = isQuiz ? `${rec.meta.subject} — ${rec.meta.topic}` : rec.paper.exam_title;
   $("#exam-meta-summary").textContent = `Class ${rec.meta.classLevel} • By ${rec.authorName}`;
   $("#exam-author-badge").textContent = isPub ? `Shared by ${rec.authorName}` : "Draft";
-  const c = $("#exam-output-container");
-  c.innerHTML = "";
+  const c = $("#exam-output-container"); c.innerHTML = "";
   const show = state.showAllExamAnswers;
-
   if (isQuiz) {
     rec.questions.forEach((q, i) => {
-      const card = document.createElement("article");
-      card.className = "quiz-card";
+      const card = document.createElement("article"); card.className = "quiz-card";
       card.innerHTML = `
         <div class="quiz-q-header"><span class="quiz-q-num">Q${i + 1}</span><div class="quiz-q-text">${escapeHtml(q.question)}</div></div>
         <div class="options-grid">
@@ -1085,59 +953,35 @@ function renderExamOutput(rec, isPub) {
     });
   } else {
     const p = rec.paper;
-    c.innerHTML = `<article class="card">
-      <div style="text-align:center;border-bottom:1px solid var(--border);padding-bottom:10px">
-        <h2>${escapeHtml(p.exam_title)}</h2>
-        <p class="muted">Class ${escapeHtml(rec.meta.classLevel)} | ${escapeHtml(rec.meta.subject)} | ${escapeHtml(p.time_allowed)} | ${escapeHtml(p.total_marks)} Marks</p>
-      </div>
+    c.innerHTML = `<article class="card"><div style="text-align:center;border-bottom:1px solid var(--border);padding-bottom:10px"><h2>${escapeHtml(p.exam_title)}</h2><p class="muted">Class ${escapeHtml(rec.meta.classLevel)} | ${escapeHtml(rec.meta.subject)} | ${escapeHtml(p.time_allowed)} | ${escapeHtml(p.total_marks)} Marks</p></div>
       <ul>${(p.general_instructions || []).map((x) => `<li>${escapeHtml(x)}</li>`).join("")}</ul>
-      ${(p.sections || []).map((s) => `<div class="lesson-section"><h4>${escapeHtml(s.section_name)}</h4>
-        ${(s.questions || []).map((q) => `<p><strong>${escapeHtml(q.q_no)}.</strong> ${escapeHtml(q.question)} <strong>[${escapeHtml(q.marks)}M]</strong> <small class="tangerine-badge">${escapeHtml(q.co_mapped)}</small></p><div class="answer-box ${show ? "" : "hidden"}">${escapeHtml(q.answer)}</div>`).join("")}
-      </div>`).join("")}
-    </article>`;
+      ${(p.sections || []).map((s) => `<div class="lesson-section"><h4>${escapeHtml(s.section_name)}</h4>${(s.questions || []).map((q) => `<p><strong>${escapeHtml(q.q_no)}.</strong> ${escapeHtml(q.question)} <strong>[${escapeHtml(q.marks)}M]</strong> <small class="tangerine-badge">${escapeHtml(q.co_mapped)}</small></p><div class="answer-box ${show ? "" : "hidden"}">${escapeHtml(q.answer)}</div>`).join("")}</div>`).join("")}</article>`;
   }
 }
 
 function renderSharedExams() {
-  const q = $("#shared-exam-search").value.trim().toLowerCase();
-  const mf = $("#shared-exam-mode").value;
-  const filtered = state.sharedExams.filter((e) =>
-    matchesConcerned(e.meta) && (mf === "all" || e.mode === mf) && (!q || `${e.meta.topic} ${e.authorName}`.toLowerCase().includes(q))
-  );
-  const list = $("#shared-exam-list");
-  list.innerHTML = filtered.length ? "" : `<p class="muted">No shared exams/quizzes match your filter.</p>`;
+  const q = $("#shared-exam-search").value.trim().toLowerCase(), mf = $("#shared-exam-mode").value;
+  const filtered = state.sharedExams.filter((e) => matchesConcerned(e.meta) && (mf === "all" || e.mode === mf) && (!q || `${e.meta.topic} ${e.authorName}`.toLowerCase().includes(q)));
+  const list = $("#shared-exam-list"); list.innerHTML = filtered.length ? "" : `<p class="muted">No shared exams/quizzes match your filter.</p>`;
   filtered.forEach((item) => {
-    const el = document.createElement("div");
-    el.className = "library-item";
+    const el = document.createElement("div"); el.className = "library-item";
     const title = item.mode === "quiz" ? `${item.meta.subject} — ${item.meta.topic}` : item.paper.exam_title;
     el.innerHTML = `
-      <div>
-        <span class="${item.mode === "quiz" ? "green-badge" : "tangerine-badge"}">${item.mode === "quiz" ? "Quiz" : "Exam"}</span>
-        <strong style="margin-left:6px">Class ${escapeHtml(item.meta.classLevel)} • ${escapeHtml(title)}</strong>
-        <div class="muted mt-sm">By ${escapeHtml(item.authorName)}</div>
-      </div>
-      <div class="library-item-actions">
-        <button type="button" class="btn btn-primary btn-sm open-btn">Open</button>
-        ${state.isAdmin ? `<button type="button" class="btn btn-danger btn-sm admin-del-btn">🗑️</button>` : ""}
-      </div>`;
+      <div><span class="${item.mode === "quiz" ? "green-badge" : "tangerine-badge"}">${item.mode === "quiz" ? "Quiz" : "Exam"}</span> <strong style="margin-left:6px">Class ${escapeHtml(item.meta.classLevel)} • ${escapeHtml(title)}</strong><div class="muted mt-sm">By ${escapeHtml(item.authorName)}</div></div>
+      <div class="library-item-actions"><button type="button" class="btn btn-primary btn-sm open-btn">Open</button>${state.isAdmin ? `<button type="button" class="btn btn-danger btn-sm admin-del-btn">🗑️</button>` : ""}</div>`;
     el.querySelector(".open-btn").addEventListener("click", () => { state.showAllExamAnswers = false; renderExamOutput(item, true); });
-    const d = el.querySelector(".admin-del-btn");
-    if (d) d.addEventListener("click", () => adminDeleteSharedItem("shared_exams", item.id));
+    const d = el.querySelector(".admin-del-btn"); if (d) d.addEventListener("click", () => adminDeleteSharedItem("shared_exams", item.id));
     list.appendChild(el);
   });
 }
 
-// ==================== CSV / TSV / CLIPBOARD / WHATSAPP ====================
 function exportQuizCsv() {
   if (!state.currentExam || state.currentExam.mode !== "quiz") return;
   const esc = (v) => { const s = String(v ?? "").replace(/\r\n/g, "\n").trim(); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const rows = ["subject,question,option_a,option_b,option_c,option_d,correct_answer,image_url"];
   state.currentExam.questions.forEach((q) => rows.push([q.subject, q.question, q.option_a, q.option_b, q.option_c, q.option_d, q.correct_answer, q.image_url || ""].map(esc).join(",")));
   const blob = new Blob(["\uFEFF" + rows.join("\r\n")], { type: "text/csv;charset=utf-8;" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `class${state.currentExam.meta.classLevel}_quiz.csv`;
-  a.click();
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `class${state.currentExam.meta.classLevel}_quiz.csv`; a.click();
   showToast("CSV downloaded!");
 }
 
@@ -1146,8 +990,7 @@ async function copyQuizTsv() {
   const c = (v) => String(v ?? "").replace(/[\t\r\n]+/g, " ").trim();
   const rows = ["subject\tquestion\toption_a\toption_b\toption_c\toption_d\tcorrect_answer\timage_url"];
   state.currentExam.questions.forEach((q) => rows.push([q.subject, q.question, q.option_a, q.option_b, q.option_c, q.option_d, q.correct_answer, q.image_url || ""].map(c).join("\t")));
-  await copyText(rows.join("\n"));
-  showToast("TSV copied for Google Sheets!");
+  await copyText(rows.join("\n")); showToast("TSV copied for Google Sheets!");
 }
 
 async function copyText(t) {
@@ -1161,7 +1004,6 @@ async function shareWhatsApp(text) {
   window.open(`https://wa.me/?text=${enc}`, "_blank", "noopener,noreferrer");
 }
 
-// ==================== NAVIGATION & INIT ====================
 function switchTab(tab) {
   state.activeTab = tab;
   $$(".nav-item, .mob-nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
@@ -1183,7 +1025,7 @@ function init() {
   ["#landing-theme-btn", "#desk-theme-btn", "#mob-theme-btn"].forEach((s) => { if ($(s)) $(s).textContent = ico; });
   ["#landing-theme-btn", "#desk-theme-btn", "#mob-theme-btn"].forEach((s) => $(s)?.addEventListener("click", toggleTheme));
 
-  // Home Page Plain-Text Role Tabs (Teachers vs Students)
+  // Role Tabs (Student vs Teacher - no hover coloring, limit login icons to Teachers)
   $$(".role-tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const isTeacher = btn.dataset.role === "teachers";
@@ -1193,29 +1035,31 @@ function init() {
     });
   });
 
-  // Home Page Icon-Based Popup Auth
-  $("#open-signin-btn").addEventListener("click", () => openAuthPopup("signin"));
-  $("#open-signup-btn").addEventListener("click", () => openAuthPopup("signup"));
-  $("#google-quick-btn").addEventListener("click", handleGoogleLogin);
-  $("#close-auth-popup-btn").addEventListener("click", closeAuthPopup);
-  $("#auth-popup-modal").addEventListener("click", (e) => {
-    if (e.target.id === "auth-popup-modal") closeAuthPopup();
-  });
-  $("#toggle-auth-mode-btn").addEventListener("click", () => {
-    openAuthPopup(state.authMode === "signin" ? "signup" : "signin");
-  });
-  $("#email-auth-form").addEventListener("submit", handlePopupAuthSubmit);
-  $("#popup-google-btn").addEventListener("click", handleGoogleLogin);
+  // Home Page Icon-Only Sign Up & Sign In Modals
+  $("#open-signup-btn").addEventListener("click", openSignupModal);
+  $("#open-signin-btn").addEventListener("click", openSigninModal);
+  $("#close-signup-btn").addEventListener("click", () => $("#signup-modal").classList.add("hidden"));
+  $("#close-signin-btn").addEventListener("click", () => $("#signin-modal").classList.add("hidden"));
+  $("#signup-modal").addEventListener("click", (e) => { if (e.target.id === "signup-modal") $("#signup-modal").classList.add("hidden"); });
+  $("#signin-modal").addEventListener("click", (e) => { if (e.target.id === "signin-modal") $("#signin-modal").classList.add("hidden"); });
+  $("#switch-to-signin-btn").addEventListener("click", () => { $("#signup-modal").classList.add("hidden"); openSigninModal(); });
+  $("#switch-to-signup-btn").addEventListener("click", () => { $("#signin-modal").classList.add("hidden"); openSignupModal(); });
+
+  $("#su-add-pair-btn").addEventListener("click", () => addClassSubjectPairRow("7", ""));
+  $("#signup-form").addEventListener("submit", handleSignupSubmit);
+  $("#su-google-btn").addEventListener("click", handleSignupWithGoogle);
+  $("#signin-form").addEventListener("submit", handleSigninSubmit);
+  $("#si-google-btn").addEventListener("click", handleSigninGoogle);
 
   // Follow & Sign Out
   ["#landing-follow-btn", "#desk-follow-btn", "#mob-follow-btn"].forEach((s) => $(s).addEventListener("click", handleFollowPortal));
   ["#desk-signout-btn", "#mob-signout-btn"].forEach((s) => $(s).addEventListener("click", () => auth && signOut(auth)));
 
-  // Navigation (Desktop Sidebar + Mobile Bottom Nav)
   $$(".nav-item, .mob-nav-btn").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
 
-  // Onboarding / Teaching Focus Modal
+  // Switch Class / Subject Modal
   $("#change-context-btn").addEventListener("click", openOnboardingModal);
+  $("#close-onboarding-btn").addEventListener("click", () => $("#onboarding-modal").classList.add("hidden"));
   $("#toggle-filter-scope-btn").addEventListener("click", () => {
     state.showAllConcerned = !state.showAllConcerned;
     applyConcernedContextToForms();
@@ -1239,7 +1083,7 @@ function init() {
     showToast(`Focused on Class ${state.profile.preferredClass} • ${state.profile.preferredSubject}`);
   });
 
-  // Textbooks & COs
+  // Textbooks
   $("#tb-source-type").addEventListener("change", () => {
     const isPdf = $("#tb-source-type").value === "pdf";
     $("#tb-pdf-group").classList.toggle("hidden", !isPdf);
@@ -1264,7 +1108,7 @@ function init() {
     $(`#${p}-book-select`).addEventListener("change", (e) => renderUnitAndCoPicker(p, e.target.value));
   });
 
-  // Lesson Actions
+  // Lesson, Activity, Exam & Saved
   $("#lesson-form").addEventListener("submit", handleLessonSubmit);
   $("#lesson-print-btn").addEventListener("click", () => window.print());
   $("#lesson-copy-btn").addEventListener("click", () => state.currentLesson && copyText($("#lesson-plan-container").innerText).then(() => showToast("Copied!")));
@@ -1279,7 +1123,6 @@ function init() {
   });
   $("#shared-lessons-search").addEventListener("input", renderSharedLessons);
 
-  // Activity Actions
   $("#act-form").addEventListener("submit", handleActivitySubmit);
   $("#act-print-btn").addEventListener("click", () => window.print());
   $("#act-copy-btn").addEventListener("click", () => state.currentActivity && copyText($("#act-preview-container").innerText).then(() => showToast("Copied!")));
@@ -1295,7 +1138,6 @@ function init() {
   $("#shared-act-search").addEventListener("input", renderSharedActivities);
   $("#shared-act-type").addEventListener("change", renderSharedActivities);
 
-  // Exam Actions
   $("#exam-mode").addEventListener("change", () => {
     const isQuiz = $("#exam-mode").value === "quiz";
     $("#exam-quiz-fields").classList.toggle("hidden", !isQuiz);
