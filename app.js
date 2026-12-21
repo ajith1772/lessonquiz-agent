@@ -60,8 +60,11 @@ const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
 function escapeHtml(str) {
   return String(str ?? "")
-    .replace(/&/g, "&amp;").replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function showToast(msg) {
@@ -85,8 +88,11 @@ function saveSettings() {
 }
 
 function getAuthorInfo() {
-  const name = (state.profile?.name || "").trim() ||
-    (state.user && !state.user.isAnonymous ? (state.user.displayName || state.user.phoneNumber || state.user.email) : "Anonymous Teacher");
+  const name =
+    (state.profile?.name || "").trim() ||
+    (state.user && !state.user.isAnonymous
+      ? state.user.displayName || state.user.phoneNumber || state.user.email
+      : "Anonymous Teacher");
   return {
     authorId: state.user?.uid || "local",
     authorName: name,
@@ -139,7 +145,10 @@ async function loadUserProfile() {
       state.profile = snap.data();
     } else {
       state.profile = {
-        name: state.user.displayName || state.user.phoneNumber || (state.user.email ? state.user.email.split("@")[0] : "Teacher"),
+        name:
+          state.user.displayName ||
+          state.user.phoneNumber ||
+          (state.user.email ? state.user.email.split("@")[0] : "Teacher"),
         school: ""
       };
     }
@@ -286,7 +295,9 @@ async function loadAllSharedCollections() {
 async function publishToCollection(colName, payload) {
   if (!db || !state.user) throw new Error("Firebase is not connected.");
   if (state.user.isAnonymous) {
-    const go = confirm("You are currently using a Guest session. Sign in to attach your real Author Name, or click OK to publish as Anonymous Teacher.");
+    const go = confirm(
+      "You are currently using a Guest session. Click Cancel to sign in with your Author Name, or OK to publish as Anonymous Teacher."
+    );
     if (!go) {
       $("#auth-modal").classList.remove("hidden");
       return false;
@@ -305,7 +316,10 @@ async function publishToCollection(colName, payload) {
 // ==================== WORKER GEMINI CALL ====================
 function safeParseJson(text) {
   const cleaned = String(text || "")
-    .trim().replace(/^```json\s*/i, "").replace(/^```\s*/i, "").replace(/\s*```$/i, "");
+    .trim()
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/\s*```$/i, "");
   return JSON.parse(cleaned);
 }
 
@@ -338,7 +352,7 @@ async function callBackend({ systemPrompt, parts, responseSchema }) {
   return safeParseJson(rawText);
 }
 
-// ==================== PDF & IMAGE PROCESSING (CLIENT-SIDE) ====================
+// ==================== PDF & IMAGE PROCESSING ====================
 function parsePageRange(rangeStr, totalPages) {
   const m = String(rangeStr || "").trim().match(/^(\d+)\s*-\s*(\d+)$/);
   if (m) {
@@ -363,7 +377,10 @@ async function compressImageFileToPart(file, maxWidth = 1150) {
       URL.revokeObjectURL(url);
       resolve({ inlineData: { mimeType: "image/jpeg", data: base64 } });
     };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error(`Could not read image ${file.name}`)); };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error(`Could not read image ${file.name}`));
+    };
     img.src = url;
   });
 }
@@ -378,7 +395,7 @@ async function extractPartsFromPdf(file, pageRangeStr, statusEl) {
   const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
   const { start, end } = parsePageRange(pageRangeStr, pdf.numPages);
 
-  statusEl.textContent = `Reading PDF pages ${start}–${end} of ${pdf.numPages}...`;
+  statusEl.textContent = `Reading PDF pages ${start}-${end} of ${pdf.numPages}...`;
   let fullText = "";
   for (let p = start; p <= end; p++) {
     const page = await pdf.getPage(p);
@@ -387,14 +404,12 @@ async function extractPartsFromPdf(file, pageRangeStr, statusEl) {
     fullText += `\n--- Page ${p} ---\n${pageStr}`;
   }
 
-  // If digital text exists, send clean extracted text (fast & small)
   if (fullText.replace(/\s+/g, "").length > 300) {
     return [{ text: fullText.slice(0, 120000) }];
   }
 
-  // Scanned PDF fallback: render up to 10 pages as compressed JPEG images
   const imgEnd = Math.min(end, start + 9);
-  statusEl.textContent = `Scanned PDF detected — converting pages ${start}–${imgEnd} for Vision AI...`;
+  statusEl.textContent = `Scanned PDF detected — converting pages ${start}-${imgEnd} for Vision AI...`;
   const parts = [];
   for (let p = start; p <= imgEnd; p++) {
     const page = await pdf.getPage(p);
@@ -467,7 +482,7 @@ async function handleTextbookSubmit(e) {
     statusEl.textContent = "Analyzing textbook with Gemini AI to extract Units & all COs...";
     const systemPrompt =
       "You are an expert SCERT/NCERT curriculum analyzer. Carefully inspect the uploaded textbook material. " +
-      "Extract EVERY Unit/Chapter present, write a rich factual summary of its concepts (200-400 words per unit if enough content exists so downstream lesson plans and exams stay accurate), " +
+      "Extract EVERY Unit/Chapter present, write a rich factual summary of its concepts, " +
       "list key_concepts, and extract ALL Course/Learning Outcomes (COs) for EVERY unit (at least 3 to 6 specific, measurable COs per unit, prefixed like 'CO1: ...'). " +
       "Preserve Malayalam terms cleanly if the textbook or medium is Malayalam/Bilingual.";
 
@@ -523,14 +538,18 @@ function renderSelectedTextbook(book) {
     `${book.medium} • Source: ${book.sourceType} • Uploaded by ${book.authorName}${book.authorSchool ? ` (${book.authorSchool})` : ""} • ${book.units.length} Units`;
 
   const container = $("#tb-units-preview");
-  container.innerHTML = (book.units || []).map((u) => `
+  container.innerHTML = (book.units || [])
+    .map(
+      (u) => `
     <div class="unit-card">
       <h4>Unit ${escapeHtml(u.unit_number)}: ${escapeHtml(u.unit_title)}</h4>
       <p class="muted">${escapeHtml(u.summary)}</p>
       <div><strong>Extracted COs (${(u.cos || []).length}):</strong></div>
       ${(u.cos || []).map((co) => `<span class="co-chip">${escapeHtml(co)}</span>`).join("")}
     </div>
-  `).join("");
+  `
+    )
+    .join("");
 }
 
 function renderTextbooksList() {
@@ -708,7 +727,17 @@ const LESSON_SCHEMA = {
     },
     homework: { type: "STRING" }
   },
-  required: ["title", "mapped_units", "mapped_cos", "learning_objectives", "warm_up", "teaching_manual_steps", "discussion_prompt", "exit_ticket", "homework"]
+  required: [
+    "title",
+    "mapped_units",
+    "mapped_cos",
+    "learning_objectives",
+    "warm_up",
+    "teaching_manual_steps",
+    "discussion_prompt",
+    "exit_ticket",
+    "homework"
+  ]
 };
 
 async function handleLessonSubmit(e) {
@@ -735,7 +764,7 @@ async function handleLessonSubmit(e) {
     dayLabel: $("#lesson-day").value.trim(),
     duration: Math.max(20, Number($("#lesson-duration").value) || 40),
     resources: resources.join(", ") || "Blackboard",
-    topic: manualTopic || (ctx?.selectedUnits.map((u) => u.unit_title).join(", ") || "Daily Lesson"),
+    topic: manualTopic || ctx?.selectedUnits.map((u) => u.unit_title).join(", ") || "Daily Lesson",
     bookTitle: ctx?.bookTitle || ""
   };
 
@@ -752,12 +781,14 @@ async function handleLessonSubmit(e) {
     const result = await callBackend({
       systemPrompt:
         "You are an expert SCERT/NCERT Daily Lesson Plan & Teaching Manual creator. Create a practical, timed one-day Lesson Plan and Teaching Manual directly aligned to the selected Units and COs. Match language to the requested Class & Medium.",
-      parts: [{
-        text:
-          `Class: ${meta.classLevel}\nSubject: ${meta.subject}\nMedium: ${meta.medium}\nDay: ${meta.dayLabel}\nDuration: ${meta.duration} mins\nResources: ${meta.resources}\nFocus Topic: ${meta.topic}\n` +
-          (unitDetails ? `\nSelected Textbook Units:\n${unitDetails}` : "") +
-          (coDetails ? `\nSelected COs:\n${coDetails}` : "")
-      }],
+      parts: [
+        {
+          text:
+            `Class: ${meta.classLevel}\nSubject: ${meta.subject}\nMedium: ${meta.medium}\nDay: ${meta.dayLabel}\nDuration: ${meta.duration} mins\nResources: ${meta.resources}\nFocus Topic: ${meta.topic}\n` +
+            (unitDetails ? `\nSelected Textbook Units:\n${unitDetails}` : "") +
+            (coDetails ? `\nSelected COs:\n${coDetails}` : "")
+        }
+      ],
       responseSchema: LESSON_SCHEMA
     });
 
@@ -789,7 +820,9 @@ function renderLessonOutput(record, isPublished) {
   $("#lesson-meta-summary").textContent = `Class ${meta.classLevel} • ${meta.subject} • ${meta.duration} mins • By ${record.authorName}`;
   $("#lesson-author-badge").textContent = isPublished ? `Published by ${record.authorName}` : "Draft (Click Publish to share)";
 
-  const stepsHtml = (plan.teaching_manual_steps || []).map((s, i) => `
+  const stepsHtml = (plan.teaching_manual_steps || [])
+    .map(
+      (s, i) => `
     <div class="lesson-step-card">
       <div class="lesson-section-header">
         <strong>Step ${i + 1}: ${escapeHtml(s.step_title)}</strong>
@@ -800,7 +833,9 @@ function renderLessonOutput(record, isPublished) {
         <div><strong>Student Activity:</strong><br/>${escapeHtml(s.student_activity)}</div>
       </div>
       <div class="mt-sm muted"><strong>Blackboard / TLM:</strong> ${escapeHtml(s.blackboard_or_tlm)}</div>
-    </div>`).join("");
+    </div>`
+    )
+    .join("");
 
   $("#lesson-plan-container").innerHTML = `
     <h3>${escapeHtml(meta.dayLabel)} — ${escapeHtml(plan.title)}</h3>
@@ -857,7 +892,17 @@ const ACTIVITY_SCHEMA = {
     printable_content: { type: "STRING" },
     answer_key: { type: "STRING" }
   },
-  required: ["title", "activity_type", "objective", "materials_needed", "teacher_instructions", "student_steps", "interactive_html", "printable_content", "answer_key"]
+  required: [
+    "title",
+    "activity_type",
+    "objective",
+    "materials_needed",
+    "teacher_instructions",
+    "student_steps",
+    "interactive_html",
+    "printable_content",
+    "answer_key"
+  ]
 };
 
 async function handleActivitySubmit(e) {
@@ -866,7 +911,7 @@ async function handleActivitySubmit(e) {
   errBox.classList.add("hidden");
 
   const ctx = getSelectedTextbookContext("act");
-  const topic = $("#act-topic").value.trim() || (ctx?.selectedUnits.map((u) => u.unit_title).join(", ") || "");
+  const topic = $("#act-topic").value.trim() || ctx?.selectedUnits.map((u) => u.unit_title).join(", ") || "";
   if (!topic) {
     errBox.textContent = "Select a Textbook Unit or enter a Topic.";
     errBox.classList.remove("hidden");
@@ -889,7 +934,6 @@ async function handleActivitySubmit(e) {
   try {
     const unitInfo = ctx ? ctx.selectedUnits.map((u) => `Unit ${u.unit_number} (${u.unit_title}): ${u.summary}`).join("\n") : "";
     const coInfo = ctx ? ctx.selectedCos.join("\n") : "";
-
     const isInteractiveWidget = ["Interactive Game", "Puzzle", "Interactive Simulator", "Image / SVG Diagram"].includes(meta.type);
 
     const systemPrompt =
@@ -901,13 +945,15 @@ async function handleActivitySubmit(e) {
 
     const result = await callBackend({
       systemPrompt,
-      parts: [{
-        text:
-          `Resource Type: ${meta.type}\nClass: ${meta.classLevel}\nSubject: ${meta.subject}\nMedium: ${meta.medium}\nTopic: ${meta.topic}\n` +
-          (meta.instructions ? `Custom Instructions: ${meta.instructions}\n` : "") +
-          (unitInfo ? `\nTextbook Context:\n${unitInfo}` : "") +
-          (coInfo ? `\nCOs:\n${coInfo}` : "")
-      }],
+      parts: [
+        {
+          text:
+            `Resource Type: ${meta.type}\nClass: ${meta.classLevel}\nSubject: ${meta.subject}\nMedium: ${meta.medium}\nTopic: ${meta.topic}\n` +
+            (meta.instructions ? `Custom Instructions: ${meta.instructions}\n` : "") +
+            (unitInfo ? `\nTextbook Context:\n${unitInfo}` : "") +
+            (coInfo ? `\nCOs:\n${coInfo}` : "")
+        }
+      ],
       responseSchema: ACTIVITY_SCHEMA
     });
 
@@ -1009,13 +1055,27 @@ const QUIZ_SCHEMA = {
       items: {
         type: "OBJECT",
         properties: {
-          subject: { type: "STRING" }, question: { type: "STRING" },
-          option_a: { type: "STRING" }, option_b: { type: "STRING" },
-          option_c: { type: "STRING" }, option_d: { type: "STRING" },
+          subject: { type: "STRING" },
+          question: { type: "STRING" },
+          option_a: { type: "STRING" },
+          option_b: { type: "STRING" },
+          option_c: { type: "STRING" },
+          option_d: { type: "STRING" },
           correct_answer: { type: "STRING", enum: ["A", "B", "C", "D"] },
-          explanation: { type: "STRING" }, image_url: { type: "STRING" }
+          explanation: { type: "STRING" },
+          image_url: { type: "STRING" }
         },
-        required: ["subject", "question", "option_a", "option_b", "option_c", "option_d", "correct_answer", "explanation", "image_url"]
+        required: [
+          "subject",
+          "question",
+          "option_a",
+          "option_b",
+          "option_c",
+          "option_d",
+          "correct_answer",
+          "explanation",
+          "image_url"
+        ]
       }
     }
   },
@@ -1041,8 +1101,11 @@ const EXAM_PAPER_SCHEMA = {
             items: {
               type: "OBJECT",
               properties: {
-                q_no: { type: "STRING" }, question: { type: "STRING" },
-                co_mapped: { type: "STRING" }, marks: { type: "INTEGER" }, answer: { type: "STRING" }
+                q_no: { type: "STRING" },
+                question: { type: "STRING" },
+                co_mapped: { type: "STRING" },
+                marks: { type: "INTEGER" },
+                answer: { type: "STRING" }
               },
               required: ["q_no", "question", "co_mapped", "marks", "answer"]
             }
@@ -1062,7 +1125,7 @@ async function handleExamSubmit(e) {
 
   const mode = $("#exam-mode").value;
   const ctx = getSelectedTextbookContext("exam");
-  const topic = $("#exam-topic").value.trim() || (ctx?.selectedUnits.map((u) => u.unit_title).join(", ") || "General Assessment");
+  const topic = $("#exam-topic").value.trim() || ctx?.selectedUnits.map((u) => u.unit_title).join(", ") || "General Assessment";
 
   const meta = {
     mode,
@@ -1091,37 +1154,55 @@ async function handleExamSubmit(e) {
       const res = await callBackend({
         systemPrompt:
           "You are an expert school MCQ generator. Every question must have 4 distinct options, 1 unambiguous correct_answer (A/B/C/D), no markdown inside fields, and image_url as empty string.",
-        parts: [{
-          text:
-            `Generate ${meta.qCount} MCQs.\nClass: ${meta.classLevel}\nSubject: ${meta.subject}\nMedium: ${meta.medium}\nDifficulty: ${meta.difficulty}\nTopic: ${meta.topic}\n` +
-            (unitInfo ? `\nTextbook Units:\n${unitInfo}` : "") +
-            (coInfo ? `\nCOs:\n${coInfo}` : "") +
-            (meta.notes ? `\nNotes:\n${meta.notes}` : "")
-        }],
+        parts: [
+          {
+            text:
+              `Generate ${meta.qCount} MCQs.\nClass: ${meta.classLevel}\nSubject: ${meta.subject}\nMedium: ${meta.medium}\nDifficulty: ${meta.difficulty}\nTopic: ${meta.topic}\n` +
+              (unitInfo ? `\nTextbook Units:\n${unitInfo}` : "") +
+              (coInfo ? `\nCOs:\n${coInfo}` : "") +
+              (meta.notes ? `\nNotes:\n${meta.notes}` : "")
+          }
+        ],
         responseSchema: QUIZ_SCHEMA
       });
 
-      const valid = (res.questions || []).filter((q) =>
-        q.question && q.option_a && q.option_b && q.option_c && q.option_d && ["A", "B", "C", "D"].includes(q.correct_answer)
+      const valid = (res.questions || []).filter(
+        (q) => q.question && q.option_a && q.option_b && q.option_c && q.option_d && ["A", "B", "C", "D"].includes(q.correct_answer)
       );
       if (!valid.length) throw new Error("Failed to generate valid MCQs.");
 
-      state.currentExam = { id: `exam_${Date.now()}`, createdAt: new Date().toISOString(), mode: "quiz", meta, questions: valid, ...author };
+      state.currentExam = {
+        id: `exam_${Date.now()}`,
+        createdAt: new Date().toISOString(),
+        mode: "quiz",
+        meta,
+        questions: valid,
+        ...author
+      };
     } else {
       const res = await callBackend({
         systemPrompt:
           "You are an expert SCERT/CBSE question paper setter. Design a balanced multi-section Question Paper (Section A: Objective/1-mark, Section B: Short Answer/2-3 marks, Section C: Essay/5 marks) whose marks sum exactly to total_marks, mapping every question to a CO.",
-        parts: [{
-          text:
-            `Exam Title: ${meta.examTitle}\nClass: ${meta.classLevel}\nSubject: ${meta.subject}\nMedium: ${meta.medium}\nTotal Marks: ${meta.totalMarks}\nTime: ${meta.timeAllowed}\nScope: ${meta.topic}\n` +
-            (unitInfo ? `\nTextbook Units:\n${unitInfo}` : "") +
-            (coInfo ? `\nCOs:\n${coInfo}` : "") +
-            (meta.notes ? `\nBlueprint Notes:\n${meta.notes}` : "")
-        }],
+        parts: [
+          {
+            text:
+              `Exam Title: ${meta.examTitle}\nClass: ${meta.classLevel}\nSubject: ${meta.subject}\nMedium: ${meta.medium}\nTotal Marks: ${meta.totalMarks}\nTime: ${meta.timeAllowed}\nScope: ${meta.topic}\n` +
+              (unitInfo ? `\nTextbook Units:\n${unitInfo}` : "") +
+              (coInfo ? `\nCOs:\n${coInfo}` : "") +
+              (meta.notes ? `\nBlueprint Notes:\n${meta.notes}` : "")
+          }
+        ],
         responseSchema: EXAM_PAPER_SCHEMA
       });
 
-      state.currentExam = { id: `exam_${Date.now()}`, createdAt: new Date().toISOString(), mode: "exam", meta, paper: res, ...author };
+      state.currentExam = {
+        id: `exam_${Date.now()}`,
+        createdAt: new Date().toISOString(),
+        mode: "exam",
+        meta,
+        paper: res,
+        ...author
+      };
     }
 
     state.showAllExamAnswers = false;
@@ -1181,19 +1262,27 @@ function renderExamOutput(record, isPublished) {
         <p class="muted"><strong>Class:</strong> ${escapeHtml(record.meta.classLevel)} | <strong>Subject:</strong> ${escapeHtml(record.meta.subject)} | <strong>Time:</strong> ${escapeHtml(p.time_allowed)} | <strong>Max Marks:</strong> ${escapeHtml(p.total_marks)}</p>
       </div>
       <ul>${(p.general_instructions || []).map((ins) => `<li>${escapeHtml(ins)}</li>`).join("")}</ul>
-      ${(p.sections || []).map((sec) => `
+      ${(p.sections || [])
+        .map(
+          (sec) => `
         <div class="lesson-section">
           <h4>${escapeHtml(sec.section_name)}</h4>
           <p class="muted">${escapeHtml(sec.section_instructions)}</p>
-          ${(sec.questions || []).map((q) => `
+          ${(sec.questions || [])
+            .map(
+              (q) => `
             <div style="margin:10px 0">
               <div style="display:flex;justify-content:space-between;gap:8px">
                 <div><strong>${escapeHtml(q.q_no)}.</strong> ${escapeHtml(q.question)} <small class="tangerine-badge">${escapeHtml(q.co_mapped)}</small></div>
                 <strong>[${escapeHtml(q.marks)}M]</strong>
               </div>
               <div class="answer-box ${show ? "" : "hidden"} mt-sm"><strong>Answer Key:</strong> ${escapeHtml(q.answer)}</div>
-            </div>`).join("")}
-        </div>`).join("")}
+            </div>`
+            )
+            .join("")}
+        </div>`
+        )
+        .join("")}
     `;
     container.appendChild(docCard);
   }
@@ -1240,7 +1329,11 @@ function exportCurrentQuizCsv() {
   if (!state.currentExam || state.currentExam.mode !== "quiz") return;
   const rows = ["subject,question,option_a,option_b,option_c,option_d,correct_answer,image_url"];
   state.currentExam.questions.forEach((q) => {
-    rows.push([q.subject, q.question, q.option_a, q.option_b, q.option_c, q.option_d, q.correct_answer, q.image_url || ""].map(escapeCsvField).join(","));
+    rows.push(
+      [q.subject, q.question, q.option_a, q.option_b, q.option_c, q.option_d, q.correct_answer, q.image_url || ""]
+        .map(escapeCsvField)
+        .join(",")
+    );
   });
   const blob = new Blob(["\uFEFF" + rows.join("\r\n")], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
@@ -1257,7 +1350,11 @@ async function copyCurrentQuizTsv() {
   const clean = (v) => String(v ?? "").replace(/[\t\r\n]+/g, " ").trim();
   const rows = ["subject\tquestion\toption_a\toption_b\toption_c\toption_d\tcorrect_answer\timage_url"];
   state.currentExam.questions.forEach((q) => {
-    rows.push([q.subject, q.question, q.option_a, q.option_b, q.option_c, q.option_d, q.correct_answer, q.image_url || ""].map(clean).join("\t"));
+    rows.push(
+      [q.subject, q.question, q.option_a, q.option_b, q.option_c, q.option_d, q.correct_answer, q.image_url || ""]
+        .map(clean)
+        .join("\t")
+    );
   });
   await copyText(rows.join("\n"));
   showToast("TSV copied for Google Sheets!");
@@ -1295,12 +1392,12 @@ function switchTab(tab) {
 
 function syncModelPills() {
   ["#model-pill-tb", "#model-pill-lesson", "#model-pill-act", "#model-pill-exam"].forEach((s) => {
-    $(s).textContent = state.settings.model;
+    const el = $(s);
+    if (el) el.textContent = state.settings.model;
   });
 }
 
 function init() {
-  // Theme & Auto-Hide Header
   const savedTheme = localStorage.getItem(THEME_KEY) || "light";
   document.documentElement.setAttribute("data-theme", savedTheme);
   $("#theme-icon").textContent = savedTheme === "dark" ? "☀️" : "🌙";
@@ -1312,21 +1409,17 @@ function init() {
   });
 
   let lastY = window.scrollY;
-  window.addEventListener("scroll", () => {
-    const y = window.scrollY;
-    $("#app-header").classList.toggle("header-hidden", y > 90 && y > lastY);
-    lastY = y;
-  }, { passive: true });
+  window.addEventListener(
+    "scroll",
+    () => {
+      const y = window.scrollY;
+      $("#app-header").classList.toggle("header-hidden", y > 90 && y > lastY);
+      lastY = y;
+    },
+    { passive: true }
+  );
 
   syncModelPills();
-  initFirebase();
-}
-
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", init);
-} else {
-  init();
-}
 
   // Tabs
   $$(".tab-btn").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
@@ -1342,7 +1435,10 @@ if (document.readyState === "loading") {
   });
   $("#otp-send-btn").addEventListener("click", handleSendOtp);
   $("#otp-verify-btn").addEventListener("click", handleVerifyOtp);
-  $("#email-auth-form").addEventListener("submit", (e) => { e.preventDefault(); handleEmailAuth(false); });
+  $("#email-auth-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    handleEmailAuth(false);
+  });
   $("#email-signup-btn").addEventListener("click", () => handleEmailAuth(true));
   $("#google-signin-btn").addEventListener("click", handleGoogleSignIn);
   $("#profile-save-btn").addEventListener("click", saveAuthorProfile);
@@ -1387,7 +1483,6 @@ if (document.readyState === "loading") {
   $("#tb-use-activity-btn").addEventListener("click", () => jumpWithSelectedBook("activity", "act"));
   $("#tb-use-exam-btn").addEventListener("click", () => jumpWithSelectedBook("exam", "exam"));
 
-  // Cascading Textbook Pickers on Lesson, Activity & Exam tabs
   ["lesson", "act", "exam"].forEach((prefix) => {
     $(`#${prefix}-class`).addEventListener("change", () => populateBookDropdown(prefix));
     $(`#${prefix}-subject`).addEventListener("input", () => populateBookDropdown(prefix));
@@ -1414,7 +1509,9 @@ if (document.readyState === "loading") {
         renderLessonOutput(state.currentLesson, true);
         showToast("Published Lesson Plan for all users!");
       }
-    } catch (e) { showToast(e.message); }
+    } catch (e) {
+      showToast(e.message);
+    }
   });
   $("#shared-lessons-search").addEventListener("input", renderSharedLessons);
 
@@ -1438,7 +1535,9 @@ if (document.readyState === "loading") {
         renderActivityOutput(state.currentActivity, true);
         showToast("Published Activity for all users!");
       }
-    } catch (e) { showToast(e.message); }
+    } catch (e) {
+      showToast(e.message);
+    }
   });
   $("#shared-act-search").addEventListener("input", renderSharedActivities);
   $("#shared-act-type").addEventListener("change", renderSharedActivities);
@@ -1458,8 +1557,7 @@ if (document.readyState === "loading") {
   $("#exam-copy-tsv-btn").addEventListener("click", copyCurrentQuizTsv);
   $("#exam-print-btn").addEventListener("click", () => window.print());
   $("#exam-wa-btn").addEventListener("click", () => {
-    if (!state.currentExam) return;
-    shareWhatsApp($("#exam-output-container").innerText);
+    if (state.currentExam) shareWhatsApp($("#exam-output-container").innerText);
   });
   $("#exam-publish-btn").addEventListener("click", async () => {
     if (!state.currentExam) return;
@@ -1470,8 +1568,19 @@ if (document.readyState === "loading") {
         renderExamOutput(state.currentExam, true);
         showToast("Published for all users!");
       }
-    } catch (e) { showToast(e.message); }
+    } catch (e) {
+      showToast(e.message);
+    }
   });
   $("#shared-exam-search").addEventListener("input", renderSharedExams);
   $("#shared-exam-mode").addEventListener("change", renderSharedExams);
+
+  // Run Firebase init last so UI tabs/forms are always interactive
+  initFirebase();
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", init);
+} else {
+  init();
 }
