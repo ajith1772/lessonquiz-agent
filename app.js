@@ -22,7 +22,10 @@ import {
   orderBy
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 
-import { firebaseConfig, GENERATE_FUNCTION_URL, ADMIN_EMAILS } from "./firebase-config.js";
+import * as fbCfg from "./firebase-config.js";
+const firebaseConfig = fbCfg.firebaseConfig;
+const GENERATE_FUNCTION_URL = fbCfg.GENERATE_FUNCTION_URL || "";
+const ADMIN_EMAILS = Array.isArray(fbCfg.ADMIN_EMAILS) ? fbCfg.ADMIN_EMAILS : [];
 
 const THEME_KEY = "lessonquiz_theme_v1";
 const FOLLOW_KEY = "eduai_followed_v3";
@@ -119,6 +122,7 @@ async function handleSigninEmail(e) {
     errBox.textContent = err.message;
     errBox.classList.remove("hidden");
   }
+  if (!auth) throw new Error("Firebase is not initialized. Check docs/firebase-config.js.");
 }
 
 async function handleCreateEmailLogin() {
@@ -133,9 +137,11 @@ async function handleCreateEmailLogin() {
     errBox.textContent = err.message;
     errBox.classList.remove("hidden");
   }
+  if (!auth) throw new Error("Firebase is not initialized. Check docs/firebase-config.js.");
 }
 
 async function handleSigninGoogle() {
+  if (!auth) { errBox.textContent = "Firebase is not initialized."; errBox.classList.remove("hidden"); return; } 
   const errBox = $("#si-error");
   errBox.classList.add("hidden");
   const provider = new GoogleAuthProvider();
@@ -320,7 +326,10 @@ function updateFollowButtonsUI(followersCount) {
 }
 
 async function handleToggleFollow() {
-  if (!db) return;
+  if (!db) {
+    showToast("Firebase is not connected. Check docs/firebase-config.js.");
+    return;
+  }
   const currentlyFollowing = isCurrentlyFollowing();
   try {
     const statsRef = doc(db, "portal_stats", "summary");
@@ -328,25 +337,30 @@ async function handleToggleFollow() {
     const currentCount = snap.exists() ? Number(snap.data().followers || 0) : 0;
 
     if (currentlyFollowing) {
-      if (currentCount > 0) await setDoc(statsRef, { followers: increment(-1) }, { merge: true });
+      const nextCount = Math.max(0, currentCount - 1);
+      if (snap.exists() && currentCount > 0) {
+        await setDoc(statsRef, { followers: nextCount }, { merge: true });
+      }
       localStorage.removeItem(FOLLOW_KEY);
       if (state.user) {
         state.profile.following = false;
         await setDoc(doc(db, "users", state.user.uid), { following: false }, { merge: true });
       }
+      updateFollowButtonsUI(nextCount);
       showToast("Unfollowed EDuAI.");
     } else {
-      await setDoc(statsRef, { followers: increment(1) }, { merge: true });
+      const nextCount = currentCount + 1;
+      await setDoc(statsRef, { followers: nextCount }, { merge: true });
       localStorage.setItem(FOLLOW_KEY, "1");
       if (state.user) {
         state.profile.following = true;
         await setDoc(doc(db, "users", state.user.uid), { following: true }, { merge: true });
       }
+      updateFollowButtonsUI(nextCount);
       showToast("Following EDuAI!");
     }
-    await loadPortalStatsAndPublicShowcase();
   } catch (err) {
-    showToast(`Follow update failed: ${err.message}`);
+    showToast(`Follow failed: ${err.message}`);
   }
 }
 
