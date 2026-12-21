@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>EDuAI — AI Classroom Portal for Teachers and Students</title>
-  <link rel="stylesheet" href="styles.css?v=12" />
+  <link rel="stylesheet" href="styles.css?v=13" />
 </head>
 <body>
   <!-- ==================== LANDING HOME PAGE ==================== -->
@@ -615,18 +615,63 @@
           <div class="card">
             <div class="section-header"><div><h2>📚 Textbooks &amp; CO Extractor</h2><p class="muted">Upload PDF or Images using Page Range or Unit name.</p></div></div>
             <form id="tb-form">
-              <div class="form-grid-2">
-                <div class="field"><label for="tb-title">Book Title</label><input id="tb-title" type="text" placeholder="e.g., SCERT Science Part 1" required /></div>
-                <div class="field"><label for="tb-source-type">Upload Format</label><select id="tb-source-type"><option value="pdf">PDF File</option><option value="images">Page Images</option></select></div>
+              <div class="field">
+                <label for="tb-source-type">1. Upload Format</label>
+                <select id="tb-source-type">
+                  <option value="pdf">PDF File</option>
+                  <option value="images">Page Images</option>
+                </select>
               </div>
-              <div id="tb-pdf-mode-group" class="field mt-sm"><label for="tb-pdf-mode">Extract PDF By</label><select id="tb-pdf-mode"><option value="range">PDF Page Range</option><option value="unit">Specific Unit / Chapter</option></select></div>
-              <div id="tb-pdf-group" class="mt-sm">
-                <div class="field"><label for="tb-pdf-file">Select PDF File</label><input id="tb-pdf-file" type="file" accept="application/pdf" /></div>
-                <div id="tb-range-group" class="field mt-sm"><label for="tb-pdf-pages">Page Range (e.g., 1-20)</label><input id="tb-pdf-pages" type="text" placeholder="1-20" /></div>
-                <div id="tb-unit-group" class="field mt-sm hidden"><label for="tb-pdf-unit-query">Unit Number or Name to Find in PDF</label><input id="tb-pdf-unit-query" type="text" placeholder="e.g., Unit 3 or Photosynthesis" /></div>
+
+              <div id="tb-pdf-file-wrap" class="field mt-sm">
+                <label for="tb-pdf-file">2. Select PDF File</label>
+                <input id="tb-pdf-file" type="file" accept="application/pdf" />
               </div>
-              <div id="tb-images-group" class="field hidden mt-sm"><label for="tb-images-files">Select Images (Up to 10 pages)</label><input id="tb-images-files" type="file" accept="image/*" multiple /></div>
-              <div class="field mt-sm"><label for="tb-notes">Extra Syllabus Notes</label><textarea id="tb-notes" rows="2"></textarea></div>
+
+              <div id="tb-images-group" class="field mt-sm hidden">
+                <label for="tb-images-files">2. Select Page Images (Up to 10 pages)</label>
+                <input id="tb-images-files" type="file" accept="image/*" multiple />
+              </div>
+
+              <div class="field mt-sm">
+                <label for="tb-title">3. Book Title</label>
+                <input id="tb-title" type="text" list="book-title-suggestions" placeholder="Type or choose a textbook title..." required />
+              </div>
+
+              <div id="tb-pdf-options-wrap">
+                <div id="tb-pdf-mode-group" class="field mt-sm">
+                  <label for="tb-pdf-mode">4. Extract PDF By</label>
+                  <select id="tb-pdf-mode">
+                    <option value="unit" selected>Specific Unit / Chapter (Recommended)</option>
+                    <option value="range">PDF Page Range</option>
+                  </select>
+                  <small class="muted" style="color:var(--green);font-weight:600">
+                    💡 Always select Unit-wise extraction for higher accuracy and consistency.
+                  </small>
+                </div>
+
+                <div id="tb-unit-group" class="field mt-sm">
+                  <label for="tb-pdf-unit-query">5. Unit Number or Name to Find in PDF</label>
+                  <input id="tb-pdf-unit-query" type="text" list="unit-query-suggestions" placeholder="e.g., Unit 1, Unit 3, or Chapter Name" />
+                </div>
+
+                <div id="tb-range-group" class="field mt-sm hidden">
+                  <label for="tb-pdf-pages">5. Page Range (e.g., 1-20)</label>
+                  <input id="tb-pdf-pages" type="text" placeholder="1-20" />
+                </div>
+              </div>
+
+              <div class="field mt-sm">
+                <label for="tb-notes">6. Extra Syllabus Notes <span class="muted">(Optional — tap suggestions below)</span></label>
+                <textarea id="tb-notes" rows="2" placeholder="Add syllabus notes or tap a suggestion below..."></textarea>
+                <div id="tb-notes-suggestions" class="chip-select-list mt-sm">
+                  <button type="button" class="focus-chip tb-note-chip" data-note="Extract all Learning Outcomes (LOs) &amp; Concept Outcomes (COs) clearly.">💡 All LOs &amp; COs</button>
+                  <button type="button" class="focus-chip tb-note-chip" data-note="Follow SCERT Kerala syllabus terminology (English &amp; Malayalam).">💡 SCERT Kerala Terms</button>
+                  <button type="button" class="focus-chip tb-note-chip" data-note="Include key definitions, formulas, and practical activities from this unit.">💡 Formulas &amp; Activities</button>
+                  <button type="button" class="focus-chip tb-note-chip" data-note="Focus on exam-relevant concepts and NCERT/SCERT competencies.">💡 Exam Competencies</button>
+                </div>
+              </div>
+
               <div id="tb-status" class="info-banner hidden mt-sm"></div>
               <div id="tb-error" class="error-banner hidden mt-sm" role="alert"></div>
               <button type="submit" id="tb-submit-btn" class="btn btn-primary mt-md" style="width:100%">Extract Units &amp; COs &amp; Share</button>
@@ -690,7 +735,30 @@
     <option value="ICT / Computer Science"></option>
   </datalist>
 
+  <datalist id="book-title-suggestions">
+    <option value="SCERT Kerala Basic Science Part 1"></option>
+    <option value="SCERT Kerala Basic Science Part 2"></option>
+    <option value="SCERT Kerala Social Science Part 1"></option>
+    <option value="SCERT Kerala Mathematics Part 1"></option>
+    <option value="SCERT Kerala English Reader"></option>
+    <option value="SCERT Kerala Malayalam Adisthana Padavali"></option>
+    <option value="NCERT Science Textbook"></option>
+    <option value="NCERT Mathematics Textbook"></option>
+    <option value="NCERT Social Science Textbook"></option>
+  </datalist>
+
+  <datalist id="unit-query-suggestions">
+    <option value="Unit 1"></option>
+    <option value="Unit 2"></option>
+    <option value="Unit 3"></option>
+    <option value="Unit 4"></option>
+    <option value="Unit 5"></option>
+    <option value="Chapter 1"></option>
+    <option value="Chapter 2"></option>
+    <option value="Chapter 3"></option>
+  </datalist>
+
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
-  <script type="module" src="app.js?v=12"></script>
+  <script type="module" src="app.js?v=13"></script>
 </body>
 </html>
