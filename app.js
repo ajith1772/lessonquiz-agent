@@ -5,6 +5,8 @@ import {
   GoogleAuthProvider,
   signInWithPopup,
   signInWithRedirect,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
   signOut
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 import {
@@ -23,26 +25,27 @@ import {
 import { firebaseConfig, GENERATE_FUNCTION_URL, ADMIN_EMAILS } from "./firebase-config.js";
 
 const THEME_KEY = "lessonquiz_theme_v1";
-const FOLLOW_KEY = "eduai_followed_v2";
-const PENDING_SIGNUP_KEY = "eduai_pending_signup_v3";
+const FOLLOW_KEY = "eduai_followed_v3";
 
 const state = {
   activeTab: "lesson",
-  homeRole: "teachers", // "students" | "teachers"
-  homeCategory: "all",  // "all" | "lesson" | "activity" | "exam"
-  signupCompleted: false,
-  pendingSignupData: null,
+  homeRole: "teachers",
+  homeCategory: "all",
   user: null,
   isAdmin: false,
+  draftPhotoUrl: "",
   profile: {
     name: "",
+    mobile: "",
+    email: "",
     designation: "",
     school: "",
+    photoURL: "",
     preferredClass: "",
     preferredSubject: "",
     preferredMedium: "English",
     assignments: [],
-    signedUp: false,
+    profileCompleted: false,
     following: false
   },
   showAllConcerned: false,
@@ -88,9 +91,70 @@ function isUserAdmin(user) {
   return Boolean(email && ADMIN_EMAILS.map((e) => e.trim().toLowerCase()).includes(email));
 }
 
-// ==================== SIGN UP (NO PASSWORD) & SIGN IN WITH GOOGLE ====================
-function addClassSubjectPairRow(defaultCls = "7", defaultSubj = "") {
-  const container = $("#su-pairs-container");
+// ==================== SIGN IN MODAL ====================
+function openSigninModal() {
+  $("#si-error").classList.add("hidden");
+  $("#si-password").type = "password";
+  $("#si-toggle-pass-btn").textContent = "👁️";
+  $("#signin-modal").classList.remove("hidden");
+}
+
+function validateSigninInputs() {
+  const email = $("#si-email").value.trim();
+  const password = $("#si-password").value;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter a valid email address.");
+  if (!password || password.length < 6) throw new Error("Password must be at least 6 characters.");
+  return { email, password };
+}
+
+async function handleSigninEmail(e) {
+  e.preventDefault();
+  const errBox = $("#si-error");
+  errBox.classList.add("hidden");
+  try {
+    const { email, password } = validateSigninInputs();
+    await signInWithEmailAndPassword(auth, email, password);
+    $("#signin-modal").classList.add("hidden");
+  } catch (err) {
+    errBox.textContent = err.message;
+    errBox.classList.remove("hidden");
+  }
+}
+
+async function handleCreateEmailLogin() {
+  const errBox = $("#si-error");
+  errBox.classList.add("hidden");
+  try {
+    const { email, password } = validateSigninInputs();
+    await createUserWithEmailAndPassword(auth, email, password);
+    $("#signin-modal").classList.add("hidden");
+    showToast("Email login created! Please complete your profile.");
+  } catch (err) {
+    errBox.textContent = err.message;
+    errBox.classList.remove("hidden");
+  }
+}
+
+async function handleSigninGoogle() {
+  const errBox = $("#si-error");
+  errBox.classList.add("hidden");
+  const provider = new GoogleAuthProvider();
+  try {
+    await signInWithPopup(auth, provider);
+    $("#signin-modal").classList.add("hidden");
+  } catch (err) {
+    if (err.code === "auth/popup-blocked") {
+      await signInWithRedirect(auth, provider);
+    } else {
+      errBox.textContent = err.message;
+      errBox.classList.remove("hidden");
+    }
+  }
+}
+
+// ==================== FIRST-TIME & EDITABLE PROFILE ====================
+function addProfilePairRow(defaultCls = "7", defaultSubj = "") {
+  const container = $("#pf-pairs-container");
   const isFirst = container.children.length === 0;
   const row = document.createElement("div");
   row.className = "pair-row";
@@ -101,139 +165,192 @@ function addClassSubjectPairRow(defaultCls = "7", defaultSubj = "") {
     <input class="pair-subject" type="text" list="subject-suggestions" value="${escapeHtml(defaultSubj)}" placeholder="Subject (e.g., Basic Science)" required />
     <button type="button" class="btn btn-danger btn-sm remove-pair-btn ${isFirst ? "hidden" : ""}" title="Remove">✕</button>
   `;
-  row.querySelector(".remove-pair-btn").addEventListener("click", () => {
-    row.remove();
-    resetSignupCompletionState();
-  });
+  row.querySelector(".remove-pair-btn").addEventListener("click", () => row.remove());
   container.appendChild(row);
 }
 
-function resetSignupCompletionState() {
-  state.signupCompleted = false;
-  $("#su-google-btn").disabled = true;
-  $("#su-google-btn").classList.remove("btn-primary");
-  $("#su-google-btn").classList.add("btn-outline");
-  $("#su-success").classList.add("hidden");
-}
+function updateAvatarPreview(photoUrl, nameForInitials) {
+  state.draftPhotoUrl = photoUrl || "";
+  const img = $("#pf-avatar-preview");
+  const fb = $("#pf-avatar-fallback");
+  const rm = $("#pf-remove-photo-btn");
 
-function readSignupProfileInputs() {
-  const name = $("#su-name").value.trim();
-  const email = $("#su-email").value.trim();
-  const designation = $("#su-designation").value;
-  const school = $("#su-school").value.trim();
-  const medium = $("#su-medium").value;
-
-  if (!name) throw new Error("Please enter your Full Name.");
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Please enter a valid email address.");
-  if (!designation) throw new Error("Please select your Designation.");
-  if (!school) throw new Error("Please enter your School Name.");
-
-  const assignments = $$("#su-pairs-container .pair-row")
-    .map((row) => ({
-      classLevel: row.querySelector(".pair-class").value,
-      subject: row.querySelector(".pair-subject").value.trim()
-    }))
-    .filter((p) => p.subject);
-
-  if (!assignments.length) throw new Error("Please add at least one Class & Subject.");
-
-  return {
-    name,
-    email,
-    designation,
-    school,
-    preferredMedium: medium,
-    assignments,
-    preferredClass: assignments[0].classLevel,
-    preferredSubject: assignments[0].subject,
-    signedUp: true,
-    createdAt: new Date().toISOString()
-  };
-}
-
-function openSignupModal() {
-  $("#su-error").classList.add("hidden");
-  resetSignupCompletionState();
-  if ($("#su-pairs-container").children.length === 0) addClassSubjectPairRow("7", "");
-  $("#signup-modal").classList.remove("hidden");
-}
-
-function openSigninModal() {
-  $("#si-error").classList.add("hidden");
-  $("#signin-modal").classList.remove("hidden");
-}
-
-function handleSignupSubmit(e) {
-  e.preventDefault();
-  $("#su-error").classList.add("hidden");
-  $("#su-success").classList.add("hidden");
-  try {
-    const profileData = readSignupProfileInputs();
-    state.pendingSignupData = profileData;
-    state.signupCompleted = true;
-    sessionStorage.setItem(PENDING_SIGNUP_KEY, JSON.stringify(profileData));
-
-    $("#su-google-btn").disabled = false;
-    $("#su-google-btn").classList.remove("btn-outline");
-    $("#su-google-btn").classList.add("btn-primary");
-    $("#su-success").textContent = "Sign Up completed! Now click the Google button below to continue.";
-    $("#su-success").classList.remove("hidden");
-  } catch (err) {
-    resetSignupCompletionState();
-    $("#su-error").textContent = err.message;
-    $("#su-error").classList.remove("hidden");
+  if (state.draftPhotoUrl) {
+    img.src = state.draftPhotoUrl;
+    img.classList.remove("hidden");
+    fb.classList.add("hidden");
+    rm.classList.remove("hidden");
+  } else {
+    img.src = "";
+    img.classList.add("hidden");
+    fb.textContent = ((nameForInitials || "T").trim()[0] || "T").toUpperCase();
+    fb.classList.remove("hidden");
+    rm.classList.add("hidden");
   }
 }
 
-async function handleSignupWithGoogle() {
-  const errBox = $("#su-error");
-  errBox.classList.add("hidden");
-  if (!state.signupCompleted || !state.pendingSignupData) {
-    errBox.textContent = "Please complete Sign Up first before using Google.";
-    errBox.classList.remove("hidden");
-    return;
-  }
-
-  const provider = new GoogleAuthProvider();
-  try {
-    const cred = await signInWithPopup(auth, provider);
-    const dataToSave = {
-      ...state.pendingSignupData,
-      email: cred.user.email || state.pendingSignupData.email
+async function compressAvatarFile(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const size = 220;
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      const minSide = Math.min(img.width, img.height);
+      const sx = (img.width - minSide) / 2;
+      const sy = (img.height - minSide) / 2;
+      ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+      URL.revokeObjectURL(url);
+      resolve(canvas.toDataURL("image/jpeg", 0.75));
     };
-    await setDoc(doc(db, "users", cred.user.uid), dataToSave, { merge: true });
-    sessionStorage.removeItem(PENDING_SIGNUP_KEY);
-    state.pendingSignupData = null;
-    state.signupCompleted = false;
-    $("#signup-modal").classList.add("hidden");
-    showToast("Registration & Google Sign-In complete!");
-  } catch (err) {
-    if (err.code === "auth/popup-blocked") {
-      await signInWithRedirect(auth, provider);
-    } else {
-      errBox.textContent = err.message;
-      errBox.classList.remove("hidden");
-    }
-  }
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Could not read image.")); };
+    img.src = url;
+  });
 }
 
-async function handleSigninGoogle() {
-  const errBox = $("#si-error");
+function openProfileModal(isFirstTime) {
+  $("#pf-error").classList.add("hidden");
+  $("#pf-link-row").classList.add("hidden");
+
+  $("#profile-modal-title").textContent = isFirstTime ? "Complete Your Teacher Profile" : "Teacher Profile";
+  $("#profile-modal-sub").textContent = isFirstTime
+    ? "Required once on first sign-in before entering the portal."
+    : "Update your details, photo, and Classes & Subjects.";
+  $("#close-profile-btn").classList.toggle("hidden", isFirstTime);
+  $("#pf-submit-btn").textContent = isFirstTime ? "Save Profile & Enter Portal →" : "Save Profile Changes";
+
+  const p = state.profile;
+  $("#pf-name").value = p.name || state.user?.displayName || "";
+  $("#pf-mobile").value = p.mobile || "";
+  $("#pf-email").value = state.user?.email || p.email || "";
+  $("#pf-designation").value = p.designation || "";
+  $("#pf-school").value = p.school || "";
+  $("#pf-medium").value = p.preferredMedium || "English";
+
+  updateAvatarPreview(p.photoURL || state.user?.photoURL || "", $("#pf-name").value);
+
+  const box = $("#pf-pairs-container");
+  box.innerHTML = "";
+  const pairs = Array.isArray(p.assignments) && p.assignments.length
+    ? p.assignments
+    : [{ classLevel: p.preferredClass || "7", subject: p.preferredSubject || "" }];
+  pairs.forEach((pair) => addProfilePairRow(pair.classLevel, pair.subject));
+
+  $("#profile-modal").classList.remove("hidden");
+}
+
+async function handleProfileSubmit(e) {
+  e.preventDefault();
+  const errBox = $("#pf-error");
   errBox.classList.add("hidden");
-  const provider = new GoogleAuthProvider();
+
   try {
-    await signInWithPopup(auth, provider);
+    const name = $("#pf-name").value.trim();
+    const mobile = $("#pf-mobile").value.trim();
+    const email = state.user.email || $("#pf-email").value.trim();
+    const designation = $("#pf-designation").value;
+    const school = $("#pf-school").value.trim();
+    const preferredMedium = $("#pf-medium").value;
+
+    if (!name) throw new Error("Please enter your Full Name.");
+    if (!/^\d{10}$/.test(mobile)) throw new Error("Please enter a valid 10-digit Mobile Number.");
+    if (!designation) throw new Error("Please select your Designation.");
+    if (!school) throw new Error("Please enter your School.");
+
+    const assignments = $$("#pf-pairs-container .pair-row")
+      .map((r) => ({ classLevel: r.querySelector(".pair-class").value, subject: r.querySelector(".pair-subject").value.trim() }))
+      .filter((x) => x.subject);
+
+    if (!assignments.length) throw new Error("Please enter at least one Class & Subject.");
+
+    const updated = {
+      ...state.profile,
+      name,
+      mobile,
+      email,
+      designation,
+      school,
+      photoURL: state.draftPhotoUrl || "",
+      preferredMedium,
+      assignments,
+      preferredClass: state.profile.preferredClass || assignments[0].classLevel,
+      preferredSubject: state.profile.preferredSubject || assignments[0].subject,
+      profileCompleted: true,
+      updatedAt: new Date().toISOString()
+    };
+
+    await setDoc(doc(db, "users", state.user.uid), updated, { merge: true });
+    state.profile = updated;
+
+    $("#profile-modal").classList.add("hidden");
+    $("#landing-view").classList.add("hidden");
+    $("#app-shell").classList.remove("hidden");
+
+    updateUserUI();
+    applyConcernedContextToForms();
+    await Promise.all([loadAllSharedCollections(), loadSavedItems(), loadPortalStatsAndPublicShowcase()]);
+    showToast("Profile saved!");
   } catch (err) {
-    if (err.code === "auth/popup-blocked") {
-      await signInWithRedirect(auth, provider);
-    } else {
-      errBox.textContent = err.message;
-      errBox.classList.remove("hidden");
-    }
+    errBox.textContent = err.message;
+    errBox.classList.remove("hidden");
   }
 }
 
-// ==================== HOME ROLE TABS & PUBLIC CATEGORIZED SHOWCASE ====================
+// ==================== FOLLOW / UNFOLLOW WITH GREEN STATE ====================
+function isCurrentlyFollowing() {
+  return localStorage.getItem(FOLLOW_KEY) === "1" || state.profile.following === true;
+}
+
+function updateFollowButtonsUI(followersCount) {
+  const following = isCurrentlyFollowing();
+  ["#landing-follow-btn", "#desk-follow-btn", "#mob-follow-btn"].forEach((sel) => {
+    const btn = $(sel);
+    if (btn) btn.classList.toggle("is-following", following);
+  });
+  $("#landing-follow-text").textContent = following ? "Following" : "Follow";
+  $("#desk-follow-text").textContent = following ? "Following" : "Follow";
+  if (typeof followersCount === "number") {
+    $("#stat-followers").textContent = String(followersCount);
+    $("#desk-followers-count").textContent = String(followersCount);
+    $("#mob-followers-count").textContent = String(followersCount);
+  }
+}
+
+async function handleToggleFollow() {
+  if (!db) return;
+  const currentlyFollowing = isCurrentlyFollowing();
+  try {
+    const statsRef = doc(db, "portal_stats", "summary");
+    const snap = await getDoc(statsRef);
+    const currentCount = snap.exists() ? Number(snap.data().followers || 0) : 0;
+
+    if (currentlyFollowing) {
+      if (currentCount > 0) await setDoc(statsRef, { followers: increment(-1) }, { merge: true });
+      localStorage.removeItem(FOLLOW_KEY);
+      if (state.user) {
+        state.profile.following = false;
+        await setDoc(doc(db, "users", state.user.uid), { following: false }, { merge: true });
+      }
+      showToast("Unfollowed EDuAI.");
+    } else {
+      await setDoc(statsRef, { followers: increment(1) }, { merge: true });
+      localStorage.setItem(FOLLOW_KEY, "1");
+      if (state.user) {
+        state.profile.following = true;
+        await setDoc(doc(db, "users", state.user.uid), { following: true }, { merge: true });
+      }
+      showToast("Following EDuAI!");
+    }
+    await loadPortalStatsAndPublicShowcase();
+  } catch (err) {
+    showToast(`Follow update failed: ${err.message}`);
+  }
+}
+
+// ==================== HOME ROLE TABS & SHOWCASE ====================
 function setHomeRole(role) {
   state.homeRole = role;
   state.homeCategory = "all";
@@ -255,17 +372,8 @@ function setHomeRole(role) {
 
 function renderShowcaseCategoryPills() {
   const pills = state.homeRole === "students"
-    ? [
-        { key: "all", label: "All" },
-        { key: "activity", label: "Activity / Worksheet" },
-        { key: "exam", label: "Exam & Quiz" }
-      ]
-    : [
-        { key: "all", label: "All" },
-        { key: "lesson", label: "Lesson Plans" },
-        { key: "activity", label: "Activity / Worksheet" },
-        { key: "exam", label: "Exam & Quiz" }
-      ];
+    ? [{ key: "all", label: "All" }, { key: "activity", label: "Activity / Worksheet" }, { key: "exam", label: "Exam & Quiz" }]
+    : [{ key: "all", label: "All" }, { key: "lesson", label: "Lesson Plans" }, { key: "activity", label: "Activity / Worksheet" }, { key: "exam", label: "Exam & Quiz" }];
 
   const box = $("#showcase-category-pills");
   box.innerHTML = "";
@@ -290,8 +398,7 @@ function populateHomeSubjectFilter(items) {
   sel.innerHTML = `<option value="all">All Subjects</option>`;
   subjects.forEach((s) => {
     const o = document.createElement("option");
-    o.value = s;
-    o.textContent = s;
+    o.value = s; o.textContent = s;
     sel.appendChild(o);
   });
   if (subjects.includes(prev)) sel.value = prev;
@@ -300,48 +407,15 @@ function populateHomeSubjectFilter(items) {
 function renderHomeShowcase() {
   const isTeacher = state.homeRole === "teachers";
   const allItems = [];
-
   if (isTeacher) {
-    state.sharedLessons.forEach((l) =>
-      allItems.push({
-        kind: "lesson",
-        kindLabel: "Lesson Plan",
-        title: `${l.meta.dayLabel}: ${l.plan.title}`,
-        meta: l.meta,
-        authorName: l.authorName || "Teacher",
-        raw: l
-      })
-    );
+    state.sharedLessons.forEach((l) => allItems.push({ kind: "lesson", kindLabel: "Lesson Plan", title: `${l.meta.dayLabel}: ${l.plan.title}`, meta: l.meta, authorName: l.authorName || "Teacher", raw: l }));
   }
-
-  state.sharedActivities.forEach((a) =>
-    allItems.push({
-      kind: "activity",
-      kindLabel: a.meta.type || "Activity / Worksheet",
-      title: a.activity.title,
-      meta: a.meta,
-      authorName: a.authorName || "Teacher",
-      raw: a
-    })
-  );
-
-  state.sharedExams.forEach((e) =>
-    allItems.push({
-      kind: "exam",
-      kindLabel: e.mode === "quiz" ? "MCQ Quiz" : "Exam Paper",
-      title: e.mode === "quiz" ? `${e.meta.subject} — ${e.meta.topic}` : e.paper.exam_title,
-      meta: e.meta,
-      authorName: e.authorName || "Teacher",
-      raw: e
-    })
-  );
+  state.sharedActivities.forEach((a) => allItems.push({ kind: "activity", kindLabel: a.meta.type || "Activity / Worksheet", title: a.activity.title, meta: a.meta, authorName: a.authorName || "Teacher", raw: a }));
+  state.sharedExams.forEach((e) => allItems.push({ kind: "exam", kindLabel: e.mode === "quiz" ? "MCQ Quiz" : "Exam Paper", title: e.mode === "quiz" ? `${e.meta.subject} — ${e.meta.topic}` : e.paper.exam_title, meta: e.meta, authorName: e.authorName || "Teacher", raw: e }));
 
   populateHomeSubjectFilter(allItems);
 
-  const clsF = $("#home-filter-class").value;
-  const medF = $("#home-filter-medium").value;
-  const subjF = $("#home-filter-subject").value;
-
+  const clsF = $("#home-filter-class").value, medF = $("#home-filter-medium").value, subjF = $("#home-filter-subject").value;
   const filtered = allItems.filter((item) => {
     if (state.homeCategory !== "all" && item.kind !== state.homeCategory) return false;
     if (clsF !== "all" && String(item.meta.classLevel) !== clsF) return false;
@@ -356,7 +430,6 @@ function renderHomeShowcase() {
     return;
   }
 
-  // Group by Class + Medium + Subject
   const groups = new Map();
   filtered.forEach((item) => {
     const key = `Class ${item.meta.classLevel || "?"} • ${item.meta.medium || "English"} • ${item.meta.subject || "General"}`;
@@ -369,29 +442,19 @@ function renderHomeShowcase() {
     const groupCard = document.createElement("div");
     groupCard.className = "showcase-group-card";
     groupCard.innerHTML = `
-      <div class="showcase-group-head">
-        <strong>${escapeHtml(groupLabel)}</strong>
-        <span class="green-badge">${groupItems.length} resource${groupItems.length === 1 ? "" : "s"}</span>
-      </div>
-      <div class="showcase-items-grid"></div>
-    `;
-
+      <div class="showcase-group-head"><strong>${escapeHtml(groupLabel)}</strong><span class="green-badge">${groupItems.length} resource${groupItems.length === 1 ? "" : "s"}</span></div>
+      <div class="showcase-items-grid"></div>`;
     const grid = groupCard.querySelector(".showcase-items-grid");
     groupItems.forEach((item) => {
       const card = document.createElement("div");
       card.className = "showcase-item-card";
       card.innerHTML = `
-        <div>
-          <span class="${item.kind === "lesson" ? "green-badge" : "tangerine-badge"}">${escapeHtml(item.kindLabel)}</span>
-          <div style="font-weight:600;margin-top:6px">${escapeHtml(item.title)}</div>
-          <div class="muted mt-sm">By ${escapeHtml(item.authorName)}</div>
-        </div>
-        <button type="button" class="btn btn-primary btn-sm open-pub-btn">Open</button>
-      `;
+        <div><span class="${item.kind === "lesson" ? "green-badge" : "tangerine-badge"}">${escapeHtml(item.kindLabel)}</span>
+        <div style="font-weight:600;margin-top:6px">${escapeHtml(item.title)}</div><div class="muted mt-sm">By ${escapeHtml(item.authorName)}</div></div>
+        <button type="button" class="btn btn-primary btn-sm open-pub-btn">Open</button>`;
       card.querySelector(".open-pub-btn").addEventListener("click", () => openPublicPreview(item));
       grid.appendChild(card);
     });
-
     container.appendChild(groupCard);
   });
 }
@@ -400,8 +463,7 @@ function openPublicPreview(item) {
   state.publicPreviewItem = item;
   state.publicPreviewShowAnswers = false;
   $("#pub-prev-title").textContent = item.title;
-  $("#pub-prev-meta").textContent =
-    `Class ${item.meta.classLevel} • ${item.meta.medium} • ${item.meta.subject} • By ${item.authorName}`;
+  $("#pub-prev-meta").textContent = `Class ${item.meta.classLevel} • ${item.meta.medium} • ${item.meta.subject} • By ${item.authorName}`;
   $("#pub-prev-answers-btn").classList.toggle("hidden", item.kind !== "exam");
   renderPublicPreviewBody();
   $("#public-preview-modal").classList.remove("hidden");
@@ -411,7 +473,6 @@ function renderPublicPreviewBody() {
   const item = state.publicPreviewItem;
   if (!item) return;
   const body = $("#pub-prev-body");
-
   if (item.kind === "lesson") {
     const plan = item.raw.plan;
     body.innerHTML = `
@@ -420,45 +481,35 @@ function renderPublicPreviewBody() {
       <div class="lesson-section"><h4>Teaching Steps</h4>${(plan.teaching_manual_steps || []).map((s, i) => `
         <div class="lesson-step-card"><strong>Step ${i + 1}: ${escapeHtml(s.step_title)} (${escapeHtml(s.duration_mins)}m)</strong>
         <p class="mt-sm"><strong>Teacher:</strong> ${escapeHtml(s.teacher_activity)}<br/><strong>Student:</strong> ${escapeHtml(s.student_activity)}</p></div>`).join("")}</div>
-      <div class="lesson-section"><h4>Homework</h4><p>${escapeHtml(plan.homework)}</p></div>
-    `;
+      <div class="lesson-section"><h4>Homework</h4><p>${escapeHtml(plan.homework)}</p></div>`;
   } else if (item.kind === "activity") {
     const act = item.raw.activity;
     const hasWidget = act.interactive_html && act.interactive_html.trim().length > 20;
-    body.innerHTML = `
-      <p><strong>Objective:</strong> ${escapeHtml(act.objective)}</p>
-      <div id="pub-sandbox-slot"></div>
-      <div class="lesson-section"><h4>Instructions &amp; Content</h4><pre style="white-space:pre-wrap;font-family:inherit">${escapeHtml(act.printable_content)}</pre></div>
-    `;
+    body.innerHTML = `<p><strong>Objective:</strong> ${escapeHtml(act.objective)}</p><div id="pub-sandbox-slot"></div>
+      <div class="lesson-section"><h4>Instructions &amp; Content</h4><pre style="white-space:pre-wrap;font-family:inherit">${escapeHtml(act.printable_content)}</pre></div>`;
     if (hasWidget) {
       $("#pub-sandbox-slot").innerHTML = `<div class="sandbox-wrap no-print"><div class="sandbox-bar"><span>Interactive ${escapeHtml(item.kindLabel)}</span></div><iframe id="pub-iframe" class="sandbox-frame" sandbox="allow-scripts"></iframe></div>`;
       $("#pub-iframe").srcdoc = act.interactive_html;
     }
   } else if (item.kind === "exam") {
-    const rec = item.raw;
-    const show = state.publicPreviewShowAnswers;
+    const rec = item.raw, show = state.publicPreviewShowAnswers;
     if (rec.mode === "quiz") {
       body.innerHTML = (rec.questions || []).map((q, i) => `
-        <div class="quiz-card">
-          <div class="quiz-q-header"><span class="quiz-q-num">Q${i + 1}</span><div class="quiz-q-text">${escapeHtml(q.question)}</div></div>
-          <div class="options-grid">
-            <div class="option-item ${show && q.correct_answer === "A" ? "is-correct" : ""}">A. ${escapeHtml(q.option_a)}</div>
-            <div class="option-item ${show && q.correct_answer === "B" ? "is-correct" : ""}">B. ${escapeHtml(q.option_b)}</div>
-            <div class="option-item ${show && q.correct_answer === "C" ? "is-correct" : ""}">C. ${escapeHtml(q.option_c)}</div>
-            <div class="option-item ${show && q.correct_answer === "D" ? "is-correct" : ""}">D. ${escapeHtml(q.option_d)}</div>
-          </div>
-          <div class="answer-box ${show ? "" : "hidden"}"><strong>Answer: ${escapeHtml(q.correct_answer)}</strong> ${q.explanation ? `— ${escapeHtml(q.explanation)}` : ""}</div>
-        </div>`).join("");
+        <div class="quiz-card"><div class="quiz-q-header"><span class="quiz-q-num">Q${i + 1}</span><div class="quiz-q-text">${escapeHtml(q.question)}</div></div>
+        <div class="options-grid">
+          <div class="option-item ${show && q.correct_answer === "A" ? "is-correct" : ""}">A. ${escapeHtml(q.option_a)}</div>
+          <div class="option-item ${show && q.correct_answer === "B" ? "is-correct" : ""}">B. ${escapeHtml(q.option_b)}</div>
+          <div class="option-item ${show && q.correct_answer === "C" ? "is-correct" : ""}">C. ${escapeHtml(q.option_c)}</div>
+          <div class="option-item ${show && q.correct_answer === "D" ? "is-correct" : ""}">D. ${escapeHtml(q.option_d)}</div>
+        </div>
+        <div class="answer-box ${show ? "" : "hidden"}"><strong>Answer: ${escapeHtml(q.correct_answer)}</strong> ${q.explanation ? `— ${escapeHtml(q.explanation)}` : ""}</div></div>`).join("");
     } else {
-      const p = rec.paper;
-      body.innerHTML = (p.sections || []).map((s) => `
-        <div class="lesson-section"><h4>${escapeHtml(s.section_name)}</h4>
-        ${(s.questions || []).map((q) => `<p><strong>${escapeHtml(q.q_no)}.</strong> ${escapeHtml(q.question)} <strong>[${escapeHtml(q.marks)}M]</strong></p><div class="answer-box ${show ? "" : "hidden"}">${escapeHtml(q.answer)}</div>`).join("")}</div>`).join("");
+      body.innerHTML = (rec.paper.sections || []).map((s) => `<div class="lesson-section"><h4>${escapeHtml(s.section_name)}</h4>${(s.questions || []).map((q) => `<p><strong>${escapeHtml(q.q_no)}.</strong> ${escapeHtml(q.question)} <strong>[${escapeHtml(q.marks)}M]</strong></p><div class="answer-box ${show ? "" : "hidden"}">${escapeHtml(q.answer)}</div>`).join("")}</div>`).join("");
     }
   }
 }
 
-// ==================== FIREBASE & PORTAL STATS ====================
+// ==================== FIREBASE INIT & AUTH GATE ====================
 function initFirebase() {
   if (!firebaseConfig?.apiKey || firebaseConfig.apiKey.startsWith("YOUR_")) {
     showToast("Configure docs/firebase-config.js first.");
@@ -476,57 +527,52 @@ function initFirebase() {
       if (user?.isAnonymous) await signOut(auth);
       state.user = null;
       state.isAdmin = false;
-      $("#landing-view").classList.remove("hidden");
+      $("#profile-modal").classList.add("hidden");
       $("#app-shell").classList.add("hidden");
+      $("#landing-view").classList.remove("hidden");
       loadPortalStatsAndPublicShowcase();
       return;
     }
 
-    // Check if redirect sign-up saved pending data in sessionStorage
-    const pendingJson = sessionStorage.getItem(PENDING_SIGNUP_KEY);
-    if (pendingJson) {
-      const parsed = JSON.parse(pendingJson);
-      await setDoc(doc(db, "users", user.uid), { ...parsed, email: user.email || parsed.email }, { merge: true });
-      sessionStorage.removeItem(PENDING_SIGNUP_KEY);
-    }
+    state.user = user;
+    state.isAdmin = isUserAdmin(user);
 
     const profileSnap = await getDoc(doc(db, "users", user.uid));
-    const adminBypass = isUserAdmin(user);
-
-    // Strictly enforce: Only allow Sign In with Google when Sign Up is completed
-    if (!profileSnap.exists() && !adminBypass) {
-      await signOut(auth);
-      $("#signin-modal").classList.add("hidden");
-      openSignupModal();
-      const msg = "Sign Up required first! Please fill out the Sign Up form before signing in with Google.";
-      $("#su-error").textContent = msg;
-      $("#su-error").classList.remove("hidden");
-      showToast(msg);
-      return;
-    }
-
-    state.user = user;
-    state.isAdmin = adminBypass;
     if (profileSnap.exists()) {
       state.profile = { ...state.profile, ...profileSnap.data() };
     } else {
-      state.profile.name = user.displayName || (user.email ? user.email.split("@")[0] : "Admin");
+      state.profile = {
+        name: user.displayName || "",
+        mobile: "",
+        email: user.email || "",
+        designation: "",
+        school: "",
+        photoURL: user.photoURL || "",
+        preferredClass: "7",
+        preferredSubject: "",
+        preferredMedium: "English",
+        assignments: [],
+        profileCompleted: false,
+        following: isCurrentlyFollowing()
+      };
     }
 
     $("#signin-modal").classList.add("hidden");
-    $("#signup-modal").classList.add("hidden");
+
+    if (!state.profile.profileCompleted) {
+      $("#app-shell").classList.add("hidden");
+      $("#landing-view").classList.remove("hidden");
+      openProfileModal(true);
+      return;
+    }
+
+    $("#profile-modal").classList.add("hidden");
     $("#landing-view").classList.add("hidden");
     $("#app-shell").classList.remove("hidden");
 
     updateUserUI();
+    applyConcernedContextToForms();
     await Promise.all([loadAllSharedCollections(), loadSavedItems(), loadPortalStatsAndPublicShowcase()]);
-
-    if (!state.profile.preferredClass || !state.profile.preferredSubject) {
-      openOnboardingModal();
-    } else {
-      applyConcernedContextToForms();
-      renderAllLists();
-    }
   });
 }
 
@@ -546,77 +592,61 @@ async function loadPortalStatsAndPublicShowcase() {
     state.sharedActivities = acts;
     state.sharedExams = exams;
 
-    const followers = statsSnap.exists() ? statsSnap.data().followers || 0 : 0;
-    $("#stat-followers").textContent = String(followers);
+    const followers = statsSnap.exists() ? Number(statsSnap.data().followers || 0) : 0;
     $("#stat-books").textContent = String(books.length);
     $("#stat-lessons").textContent = String(lessons.length);
     $("#stat-activities").textContent = String(acts.length);
     $("#stat-exams").textContent = String(exams.length);
-    $("#desk-followers-count").textContent = String(followers);
-    $("#mob-followers-count").textContent = String(followers);
-
-    if (localStorage.getItem(FOLLOW_KEY) === "1" || state.profile.following) {
-      $("#landing-follow-btn").classList.add("is-following");
-    }
-
+    updateFollowButtonsUI(followers);
     renderHomeShowcase();
   } catch (err) {
     console.warn("Stats/showcase load:", err.message);
   }
 }
 
-async function handleFollowPortal() {
-  if (localStorage.getItem(FOLLOW_KEY) === "1" || state.profile.following) {
-    showToast("You are already following EDuAI!");
-    return;
-  }
-  try {
-    await setDoc(doc(db, "portal_stats", "summary"), { followers: increment(1) }, { merge: true });
-    localStorage.setItem(FOLLOW_KEY, "1");
-    $("#landing-follow-btn").classList.add("is-following");
-    if (state.user) {
-      state.profile.following = true;
-      await setDoc(doc(db, "users", state.user.uid), { following: true }, { merge: true });
-    }
-    await loadPortalStatsAndPublicShowcase();
-    showToast("Thank you for following EDuAI!");
-  } catch (err) {
-    showToast("Unable to update follower count right now.");
-    console.warn(err.message);
-  }
-}
-
 function updateUserUI() {
   const name = state.profile.name || state.user?.displayName || "Teacher";
+  const sub = [state.profile.designation, state.profile.school].filter(Boolean).join(" • ") || (state.user?.email || "");
   $("#desk-user-name").textContent = name;
-  $("#desk-user-email").textContent = state.user?.email || "";
+  $("#desk-user-sub").textContent = sub;
   $("#desk-admin-badge").classList.toggle("hidden", !state.isAdmin);
   $("#mob-admin-badge").classList.toggle("hidden", !state.isAdmin);
+
+  const photo = state.profile.photoURL || "";
+  const initial = (name.trim()[0] || "T").toUpperCase();
+  if (photo) {
+    $("#desk-avatar-img").src = photo; $("#desk-avatar-img").classList.remove("hidden");
+    $("#desk-avatar-fallback").classList.add("hidden");
+    $("#mob-avatar-img").src = photo; $("#mob-avatar-img").classList.remove("hidden");
+    $("#mob-avatar-fallback").classList.add("hidden");
+  } else {
+    $("#desk-avatar-img").classList.add("hidden");
+    $("#desk-avatar-fallback").textContent = initial; $("#desk-avatar-fallback").classList.remove("hidden");
+    $("#mob-avatar-img").classList.add("hidden");
+    $("#mob-avatar-fallback").classList.remove("hidden");
+  }
 }
 
-// ==================== TEACHING FOCUS SWITCHER ====================
-function openOnboardingModal() {
-  $("#onb-name").value = state.profile.name || "";
-  $("#onb-school").value = state.profile.school || "";
-  if (state.profile.preferredClass) $("#onb-class").value = state.profile.preferredClass;
-  if (state.profile.preferredSubject) $("#onb-subject").value = state.profile.preferredSubject;
-  if (state.profile.preferredMedium) $("#onb-medium").value = state.profile.preferredMedium;
+// ==================== FOCUS SWITCHER ====================
+function openFocusModal() {
+  $("#foc-class").value = state.profile.preferredClass || "7";
+  $("#foc-subject").value = state.profile.preferredSubject || "";
+  $("#foc-medium").value = state.profile.preferredMedium || "English";
 
-  const chipsBox = $("#onb-registered-chips");
-  chipsBox.innerHTML = "";
+  const chips = $("#focus-registered-chips");
+  chips.innerHTML = "";
   (state.profile.assignments || []).forEach((pair) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "focus-chip";
-    btn.textContent = `Class ${pair.classLevel} • ${pair.subject}`;
-    btn.addEventListener("click", () => {
-      $("#onb-class").value = pair.classLevel;
-      $("#onb-subject").value = pair.subject;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "focus-chip";
+    b.textContent = `Class ${pair.classLevel} • ${pair.subject}`;
+    b.addEventListener("click", () => {
+      $("#foc-class").value = pair.classLevel;
+      $("#foc-subject").value = pair.subject;
     });
-    chipsBox.appendChild(btn);
+    chips.appendChild(b);
   });
-
-  $("#onboarding-modal").classList.remove("hidden");
+  $("#focus-modal").classList.remove("hidden");
 }
 
 function applyConcernedContextToForms() {
@@ -1262,70 +1292,96 @@ function init() {
   ["#landing-theme-btn", "#desk-theme-btn", "#mob-theme-btn"].forEach((s) => { if ($(s)) $(s).textContent = ico; });
   ["#landing-theme-btn", "#desk-theme-btn", "#mob-theme-btn"].forEach((s) => $(s)?.addEventListener("click", toggleTheme));
 
-  // Role Tabs (Centered, No Hover Coloring, Exclusive Quotes & Showcase)
-  $$(".role-tab-btn").forEach((btn) => {
-    btn.addEventListener("click", () => setHomeRole(btn.dataset.role));
-  });
+  // Role Tabs
+  $$(".role-tab-btn").forEach((btn) => btn.addEventListener("click", () => setHomeRole(btn.dataset.role)));
   setHomeRole("teachers");
 
-  // Home Showcase Filters & Public Preview Modal
-  ["#home-filter-class", "#home-filter-medium", "#home-filter-subject"].forEach((s) =>
-    $(s).addEventListener("change", renderHomeShowcase)
-  );
+  // Home Showcase & Public Preview
+  ["#home-filter-class", "#home-filter-medium", "#home-filter-subject"].forEach((s) => $(s).addEventListener("change", renderHomeShowcase));
   $("#close-pub-prev-btn").addEventListener("click", () => $("#public-preview-modal").classList.add("hidden"));
-  $("#public-preview-modal").addEventListener("click", (e) => {
-    if (e.target.id === "public-preview-modal") $("#public-preview-modal").classList.add("hidden");
-  });
-  $("#pub-prev-answers-btn").addEventListener("click", () => {
-    state.publicPreviewShowAnswers = !state.publicPreviewShowAnswers;
-    renderPublicPreviewBody();
-  });
+  $("#public-preview-modal").addEventListener("click", (e) => { if (e.target.id === "public-preview-modal") $("#public-preview-modal").classList.add("hidden"); });
+  $("#pub-prev-answers-btn").addEventListener("click", () => { state.publicPreviewShowAnswers = !state.publicPreviewShowAnswers; renderPublicPreviewBody(); });
   $("#pub-prev-print-btn").addEventListener("click", () => window.print());
 
-  // Sign Up & Sign In Modals
-  $("#open-signup-btn").addEventListener("click", openSignupModal);
+  // Sign In Modal (Email/Password Show-Hide + Google)
   $("#open-signin-btn").addEventListener("click", openSigninModal);
-  $("#close-signup-btn").addEventListener("click", () => $("#signup-modal").classList.add("hidden"));
   $("#close-signin-btn").addEventListener("click", () => $("#signin-modal").classList.add("hidden"));
-  $("#signup-modal").addEventListener("click", (e) => { if (e.target.id === "signup-modal") $("#signup-modal").classList.add("hidden"); });
   $("#signin-modal").addEventListener("click", (e) => { if (e.target.id === "signin-modal") $("#signin-modal").classList.add("hidden"); });
-
-  $("#su-add-pair-btn").addEventListener("click", () => {
-    addClassSubjectPairRow("7", "");
-    resetSignupCompletionState();
+  $("#si-toggle-pass-btn").addEventListener("click", () => {
+    const inp = $("#si-password");
+    const isPass = inp.type === "password";
+    inp.type = isPass ? "text" : "password";
+    $("#si-toggle-pass-btn").textContent = isPass ? "🙈" : "👁️";
   });
-  $("#signup-form").addEventListener("input", resetSignupCompletionState);
-  $("#signup-form").addEventListener("submit", handleSignupSubmit);
-  $("#su-google-btn").addEventListener("click", handleSignupWithGoogle);
+  $("#signin-form").addEventListener("submit", handleSigninEmail);
+  $("#si-create-email-btn").addEventListener("click", handleCreateEmailLogin);
   $("#si-google-btn").addEventListener("click", handleSigninGoogle);
 
-  // Follow & Sign Out
-  ["#landing-follow-btn", "#desk-follow-btn", "#mob-follow-btn"].forEach((s) => $(s).addEventListener("click", handleFollowPortal));
+  // First-Time & Editable Teacher Profile + Photo Upload (Camera / Files / Link)
+  $("#desk-open-profile-btn").addEventListener("click", () => openProfileModal(false));
+  $("#mob-open-profile-btn").addEventListener("click", () => openProfileModal(false));
+  $("#close-profile-btn").addEventListener("click", () => $("#profile-modal").classList.add("hidden"));
+  $("#pf-signout-btn").addEventListener("click", () => auth && signOut(auth));
+  $("#pf-add-pair-btn").addEventListener("click", () => addProfilePairRow("7", ""));
+  $("#pf-name").addEventListener("input", () => {
+    if (!state.draftPhotoUrl) $("#pf-avatar-fallback").textContent = ($("#pf-name").value.trim()[0] || "T").toUpperCase();
+  });
+
+  $("#pf-camera-btn").addEventListener("click", () => $("#pf-camera-input").click());
+  $("#pf-files-btn").addEventListener("click", () => $("#pf-files-input").click());
+  $("#pf-link-toggle-btn").addEventListener("click", () => $("#pf-link-row").classList.toggle("hidden"));
+  $("#pf-remove-photo-btn").addEventListener("click", () => updateAvatarPreview("", $("#pf-name").value));
+
+  ["#pf-camera-input", "#pf-files-input"].forEach((sel) => {
+    $(sel).addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const dataUrl = await compressAvatarFile(file);
+        updateAvatarPreview(dataUrl, $("#pf-name").value);
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+  });
+
+  $("#pf-apply-link-btn").addEventListener("click", () => {
+    const url = $("#pf-photo-link").value.trim();
+    if (!/^https?:\/\/.+/i.test(url)) {
+      showToast("Enter a valid http/https image URL.");
+      return;
+    }
+    updateAvatarPreview(url, $("#pf-name").value);
+    $("#pf-link-row").classList.add("hidden");
+  });
+
+  $("#profile-form").addEventListener("submit", handleProfileSubmit);
+
+  // Follow / Unfollow & Sign Out
+  ["#landing-follow-btn", "#desk-follow-btn", "#mob-follow-btn"].forEach((s) => $(s).addEventListener("click", handleToggleFollow));
   ["#desk-signout-btn", "#mob-signout-btn"].forEach((s) => $(s).addEventListener("click", () => auth && signOut(auth)));
 
   $$(".nav-item, .mob-nav-btn").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
 
-  // Teaching Focus Modal
-  $("#change-context-btn").addEventListener("click", openOnboardingModal);
-  $("#close-onboarding-btn").addEventListener("click", () => $("#onboarding-modal").classList.add("hidden"));
+  // Focus Modal
+  $("#change-context-btn").addEventListener("click", openFocusModal);
+  $("#close-focus-btn").addEventListener("click", () => $("#focus-modal").classList.add("hidden"));
   $("#toggle-filter-scope-btn").addEventListener("click", () => {
     state.showAllConcerned = !state.showAllConcerned;
     applyConcernedContextToForms();
     renderAllLists();
   });
-  $("#onboarding-form").addEventListener("submit", async (e) => {
+  $("#focus-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    state.profile = {
-      ...state.profile,
-      name: $("#onb-name").value.trim(),
-      school: $("#onb-school").value.trim(),
-      preferredClass: $("#onb-class").value,
-      preferredSubject: $("#onb-subject").value.trim(),
-      preferredMedium: $("#onb-medium").value
-    };
-    await setDoc(doc(db, "users", state.user.uid), state.profile, { merge: true });
-    $("#onboarding-modal").classList.add("hidden");
-    updateUserUI();
+    state.profile.preferredClass = $("#foc-class").value;
+    state.profile.preferredSubject = $("#foc-subject").value.trim();
+    state.profile.preferredMedium = $("#foc-medium").value;
+    await setDoc(doc(db, "users", state.user.uid), {
+      preferredClass: state.profile.preferredClass,
+      preferredSubject: state.profile.preferredSubject,
+      preferredMedium: state.profile.preferredMedium
+    }, { merge: true });
+    $("#focus-modal").classList.add("hidden");
     applyConcernedContextToForms();
     renderAllLists();
     showToast(`Focused on Class ${state.profile.preferredClass} • ${state.profile.preferredSubject}`);
