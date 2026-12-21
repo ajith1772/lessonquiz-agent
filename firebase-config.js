@@ -12,3 +12,8 @@ export const firebaseConfig = {
 // 2. നിങ്ങളുടെ Cloudflare Worker URL ഇവിടെ പേസ്റ്റ് ചെയ്യുക
 export const GENERATE_FUNCTION_URL =
   "https://lessonquiz-proxy.sreeboseaji.workers.dev";
+
+// Add your exact Google / Email address here to unlock Admin Delete across all tabs
+export const ADMIN_EMAILS = [
+  "sreeboseaji@gmail.com"
+];
