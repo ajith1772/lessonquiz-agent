@@ -8,8 +8,6 @@ import {
   signInWithRedirect,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
-  RecaptchaVerifier,
-  signInWithPhoneNumber,
   signOut
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 import {
@@ -25,18 +23,11 @@ import {
 
 import { firebaseConfig, GENERATE_FUNCTION_URL } from "./firebase-config.js";
 
-// ==================== STATE & STORAGE ====================
-const SETTINGS_KEY = "lessonquiz_v3_settings";
+// ==================== STATE ====================
 const THEME_KEY = "lessonquiz_theme_v1";
-
-const DEFAULT_SETTINGS = {
-  model: "gemini-3.8-flash",
-  functionUrl: ""
-};
 
 const state = {
   activeTab: "textbooks",
-  settings: loadSettings(),
   user: null,
   profile: { name: "Guest Teacher", school: "" },
   textbooks: [],
@@ -52,8 +43,6 @@ const state = {
 
 let auth = null;
 let db = null;
-let recaptchaVerifier = null;
-let confirmationResult = null;
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -75,23 +64,11 @@ function showToast(msg) {
   setTimeout(() => el.remove(), 3600);
 }
 
-function loadSettings() {
-  try {
-    return { ...DEFAULT_SETTINGS, ...(JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}) };
-  } catch {
-    return { ...DEFAULT_SETTINGS };
-  }
-}
-
-function saveSettings() {
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
-}
-
 function getAuthorInfo() {
   const name =
     (state.profile?.name || "").trim() ||
     (state.user && !state.user.isAnonymous
-      ? state.user.displayName || state.user.phoneNumber || state.user.email
+      ? state.user.displayName || state.user.email
       : "Anonymous Teacher");
   return {
     authorId: state.user?.uid || "local",
@@ -147,7 +124,6 @@ async function loadUserProfile() {
       state.profile = {
         name:
           state.user.displayName ||
-          state.user.phoneNumber ||
           (state.user.email ? state.user.email.split("@")[0] : "Teacher"),
         school: ""
       };
@@ -164,54 +140,13 @@ function updateAuthHeader() {
     $("#auth-signin-section").classList.remove("hidden");
     $("#profile-section").classList.add("hidden");
   } else {
-    const label = state.profile.name || state.user.displayName || state.user.phoneNumber || "Teacher";
+    const label = state.profile.name || state.user.displayName || "Teacher";
     txt.textContent = label.split(" ")[0];
     $("#auth-signin-section").classList.add("hidden");
     $("#profile-section").classList.remove("hidden");
-    $("#signed-in-summary").textContent = `Signed in: ${state.user.phoneNumber || state.user.email || state.user.displayName || "Teacher"}`;
+    $("#signed-in-summary").textContent = `Signed in: ${state.user.email || state.user.displayName || "Teacher"}`;
     $("#profile-name").value = state.profile.name || "";
     $("#profile-school").value = state.profile.school || "";
-  }
-}
-
-async function handleSendOtp() {
-  const errBox = $("#auth-error");
-  errBox.classList.add("hidden");
-  const phone = $("#otp-phone").value.trim();
-  if (!/^\+\d{8,15}$/.test(phone)) {
-    errBox.textContent = "Enter valid phone with country code (e.g., +919876543210).";
-    errBox.classList.remove("hidden");
-    return;
-  }
-
-  try {
-    if (!recaptchaVerifier) {
-      recaptchaVerifier = new RecaptchaVerifier(auth, "recaptcha-container", { size: "normal" });
-    }
-    $("#otp-send-btn").disabled = true;
-    $("#otp-send-btn").textContent = "Sending OTP...";
-    confirmationResult = await signInWithPhoneNumber(auth, phone, recaptchaVerifier);
-    $("#otp-verify-group").classList.remove("hidden");
-    showToast("OTP sent! Check your SMS.");
-  } catch (err) {
-    errBox.textContent = `${err.message} (Note: Real SMS OTP requires Firebase Blaze plan; Email/Google sign-in works free on Spark.)`;
-    errBox.classList.remove("hidden");
-  } finally {
-    $("#otp-send-btn").disabled = false;
-    $("#otp-send-btn").textContent = "Send OTP";
-  }
-}
-
-async function handleVerifyOtp() {
-  const errBox = $("#auth-error");
-  errBox.classList.add("hidden");
-  if (!confirmationResult) return;
-  try {
-    await confirmationResult.confirm($("#otp-code").value.trim());
-    showToast("Mobile verified! Please set your Author Name.");
-  } catch (err) {
-    errBox.textContent = err.message;
-    errBox.classList.remove("hidden");
   }
 }
 
@@ -313,7 +248,7 @@ async function publishToCollection(colName, payload) {
   return true;
 }
 
-// ==================== WORKER GEMINI CALL ====================
+// ==================== WORKER GEMINI CALL (AUTO MODEL & FALLBACK) ====================
 function safeParseJson(text) {
   const cleaned = String(text || "")
     .trim()
@@ -323,8 +258,8 @@ function safeParseJson(text) {
   return JSON.parse(cleaned);
 }
 
-async function callBackend({ systemPrompt, parts, responseSchema }) {
-  const endpoint = (state.settings.functionUrl || GENERATE_FUNCTION_URL || "").trim();
+async function callBackend({ taskType = "accurate", systemPrompt, parts, responseSchema }) {
+  const endpoint = (GENERATE_FUNCTION_URL || "").trim();
   if (!endpoint || endpoint.includes("YOUR_SUBDOMAIN")) {
     throw new Error("Set GENERATE_FUNCTION_URL in docs/firebase-config.js.");
   }
@@ -337,7 +272,7 @@ async function callBackend({ systemPrompt, parts, responseSchema }) {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
     body: JSON.stringify({
-      model: state.settings.model,
+      taskType,
       systemInstruction: { parts: [{ text: systemPrompt }] },
       contents: [{ role: "user", parts }],
       generationConfig: { temperature: 0.35, responseMimeType: "application/json", responseSchema }
@@ -479,7 +414,7 @@ async function handleTextbookSubmit(e) {
       contentParts = await Promise.all(files.map((f) => compressImageFileToPart(f)));
     }
 
-    statusEl.textContent = "Analyzing textbook with Gemini AI to extract Units & all COs...";
+    statusEl.textContent = "Analyzing textbook with AI to extract Units & all COs...";
     const systemPrompt =
       "You are an expert SCERT/NCERT curriculum analyzer. Carefully inspect the uploaded textbook material. " +
       "Extract EVERY Unit/Chapter present, write a rich factual summary of its concepts, " +
@@ -492,6 +427,7 @@ async function handleTextbookSubmit(e) {
       "Extract all Units and all COs from each unit in the attached textbook pages.";
 
     const extracted = await callBackend({
+      taskType: "accurate",
       systemPrompt,
       parts: [{ text: promptText }, ...contentParts],
       responseSchema: TEXTBOOK_SCHEMA
@@ -779,6 +715,7 @@ async function handleLessonSubmit(e) {
     const coDetails = ctx ? ctx.selectedCos.join("\n") : "";
 
     const result = await callBackend({
+      taskType: meta.medium === "English" ? "fast" : "accurate",
       systemPrompt:
         "You are an expert SCERT/NCERT Daily Lesson Plan & Teaching Manual creator. Create a practical, timed one-day Lesson Plan and Teaching Manual directly aligned to the selected Units and COs. Match language to the requested Class & Medium.",
       parts: [
@@ -944,6 +881,7 @@ async function handleActivitySubmit(e) {
       " Also provide printable_content (clean plain text/sections for printing) and answer_key.";
 
     const result = await callBackend({
+      taskType: isInteractiveWidget || meta.medium !== "English" ? "accurate" : "fast",
       systemPrompt,
       parts: [
         {
@@ -1152,6 +1090,7 @@ async function handleExamSubmit(e) {
 
     if (mode === "quiz") {
       const res = await callBackend({
+        taskType: meta.medium === "English" ? "fast" : "accurate",
         systemPrompt:
           "You are an expert school MCQ generator. Every question must have 4 distinct options, 1 unambiguous correct_answer (A/B/C/D), no markdown inside fields, and image_url as empty string.",
         parts: [
@@ -1181,6 +1120,7 @@ async function handleExamSubmit(e) {
       };
     } else {
       const res = await callBackend({
+        taskType: "accurate",
         systemPrompt:
           "You are an expert SCERT/CBSE question paper setter. Design a balanced multi-section Question Paper (Section A: Objective/1-mark, Section B: Short Answer/2-3 marks, Section C: Essay/5 marks) whose marks sum exactly to total_marks, mapping every question to a CO.",
         parts: [
@@ -1390,13 +1330,6 @@ function switchTab(tab) {
   $$(".tab-view").forEach((v) => v.classList.toggle("active", v.id === `view-${tab}`));
 }
 
-function syncModelPills() {
-  ["#model-pill-tb", "#model-pill-lesson", "#model-pill-act", "#model-pill-exam"].forEach((s) => {
-    const el = $(s);
-    if (el) el.textContent = state.settings.model;
-  });
-}
-
 function init() {
   const savedTheme = localStorage.getItem(THEME_KEY) || "light";
   document.documentElement.setAttribute("data-theme", savedTheme);
@@ -1419,12 +1352,10 @@ function init() {
     { passive: true }
   );
 
-  syncModelPills();
-
   // Tabs
   $$(".tab-btn").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
 
-  // Auth Modal
+  // Auth Modal (Email + Google only)
   $("#auth-btn").addEventListener("click", () => $("#auth-modal").classList.remove("hidden"));
   $("#close-auth-btn").addEventListener("click", () => $("#auth-modal").classList.add("hidden"));
   $$(".auth-tab-btn").forEach((btn) => {
@@ -1433,8 +1364,6 @@ function init() {
       $$(".auth-pane").forEach((p) => p.classList.toggle("hidden", p.id !== `auth-tab-${btn.dataset.authTab}`));
     });
   });
-  $("#otp-send-btn").addEventListener("click", handleSendOtp);
-  $("#otp-verify-btn").addEventListener("click", handleVerifyOtp);
   $("#email-auth-form").addEventListener("submit", (e) => {
     e.preventDefault();
     handleEmailAuth(false);
@@ -1445,28 +1374,6 @@ function init() {
   $("#signout-btn").addEventListener("click", async () => {
     if (auth) await signOut(auth);
     showToast("Signed out.");
-  });
-
-  // Settings Modal
-  $("#settings-btn").addEventListener("click", () => {
-    $("#setting-model").value = state.settings.model;
-    $("#setting-function-url").value = state.settings.functionUrl || "";
-    $("#settings-modal").classList.remove("hidden");
-  });
-  $("#close-settings-btn").addEventListener("click", () => $("#settings-modal").classList.add("hidden"));
-  $("#settings-form").addEventListener("submit", (e) => {
-    e.preventDefault();
-    state.settings = { model: $("#setting-model").value, functionUrl: $("#setting-function-url").value.trim() };
-    saveSettings();
-    syncModelPills();
-    $("#settings-modal").classList.add("hidden");
-    showToast("Settings saved!");
-  });
-  $("#reset-settings-btn").addEventListener("click", () => {
-    state.settings = { ...DEFAULT_SETTINGS };
-    saveSettings();
-    syncModelPills();
-    $("#settings-modal").classList.add("hidden");
   });
 
   // Tab 1: Textbooks
@@ -1575,7 +1482,6 @@ function init() {
   $("#shared-exam-search").addEventListener("input", renderSharedExams);
   $("#shared-exam-mode").addEventListener("change", renderSharedExams);
 
-  // Run Firebase init last so UI tabs/forms are always interactive
   initFirebase();
 }
 
