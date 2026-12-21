@@ -1239,6 +1239,46 @@ async function compressImageFileToPart(file, maxWidth = 1150) {
   });
 }
 
+async function renderPdfPagesToImages(pdf, startPage, endPage, statusEl) {
+  const parts = [];
+  for (let p = startPage; p <= endPage; p++) {
+    statusEl.textContent = `Converting scanned page ${p} of ${endPage} for Vision AI...`;
+    const page = await pdf.getPage(p);
+    const vp = page.getViewport({ scale: 1.35 });
+    const canvas = document.createElement("canvas");
+    canvas.width = vp.width;
+    canvas.height = vp.height;
+    await page.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
+    parts.push({ inlineData: { mimeType: "image/jpeg", data: canvas.toDataURL("image/jpeg", 0.72).split(",")[1] } });
+  }
+  return parts;
+}
+
+function findBestUnitPageIndex(pagesText, unitQuery) {
+  const q = unitQuery.trim().toLowerCase();
+  const numMatch = q.match(/\d+/);
+  const romans = ["", "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii"];
+  const candidates = [q];
+
+  if (numMatch) {
+    const n = Number(numMatch[0]);
+    const rom = romans[n] || "";
+    candidates.push(`unit ${n}`, `unit-${n}`, `unit:${n}`, `chapter ${n}`, `chapter-${n}`, `lesson ${n}`, `module ${n}`, `യൂണിറ്റ് ${n}`, `അധ്യായം ${n}`);
+    if (rom) candidates.push(`unit ${rom}`, `unit-${rom}`, `chapter ${rom}`, `part ${rom}`);
+  }
+
+  const matchesPage = (rawText) => {
+    const norm = rawText.toLowerCase().replace(/\s+/g, " ");
+    const compact = norm.replace(/\s+/g, "");
+    return candidates.some((c) => norm.includes(c) || compact.includes(c.replace(/\s+/g, "")));
+  };
+
+  // Prefer match after Table of Contents (page 5+) if one exists
+  const bodyIdx = pagesText.findIndex((pt, idx) => idx >= 4 && matchesPage(pt.text));
+  if (bodyIdx >= 0) return bodyIdx;
+  return pagesText.findIndex((pt) => matchesPage(pt.text));
+}
+
 async function extractPartsFromPdf(file, pdfMode, pageRangeStr, unitQuery, statusEl) {
   statusEl.textContent = "Loading PDF reader...";
   const pdfjsLib = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.8.69/build/pdf.min.mjs");
@@ -1246,20 +1286,48 @@ async function extractPartsFromPdf(file, pdfMode, pageRangeStr, unitQuery, statu
   const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
 
   if (pdfMode === "unit" && unitQuery) {
-    statusEl.textContent = `Scanning PDF for "${unitQuery}"...`;
-    const maxScan = Math.min(pdf.numPages, 120), pagesText = [];
+    statusEl.textContent = `Scanning PDF for "${unitQuery}" (${pdf.numPages} pages)...`;
+    const maxScan = Math.min(pdf.numPages, 120);
+    const pagesText = [];
+    let totalChars = 0;
+
     for (let p = 1; p <= maxScan; p++) {
       const tc = await (await pdf.getPage(p)).getTextContent();
-      pagesText.push({ page: p, text: tc.items.map((it) => it.str).join(" ") });
+      const str = tc.items.map((it) => it.str).join(" ");
+      totalChars += str.replace(/\s+/g, "").length;
+      pagesText.push({ page: p, text: str });
     }
-    const idx = pagesText.findIndex((pt) => pt.text.toLowerCase().includes(unitQuery.toLowerCase()));
+
+    // 1. Scanned / Image-only PDF fallback
+    if (totalChars < 300) {
+      const imgEnd = Math.min(pdf.numPages, 10);
+      return renderPdfPagesToImages(pdf, 1, imgEnd, statusEl);
+    }
+
+    // 2. Smart search across Unit/Chapter/Roman/Malayalam variations
+    const idx = findBestUnitPageIndex(pagesText, unitQuery);
     if (idx >= 0) {
-      const combined = pagesText.slice(idx, Math.min(pagesText.length, idx + 18)).map((s) => `\n--- Page ${s.page} ---\n${s.text}`).join("");
-      if (combined.replace(/\s+/g, "").length > 200) return [{ text: combined.slice(0, 120000) }];
+      const combined = pagesText
+        .slice(idx, Math.min(pagesText.length, idx + 18))
+        .map((s) => `\n--- Page ${s.page} ---\n${s.text}`)
+        .join("");
+      if (combined.replace(/\s+/g, "").length > 150) {
+        return [{ text: combined.slice(0, 120000) }];
+      }
     }
-    throw new Error(`Could not locate selectable text for "${unitQuery}". Try PDF Page Range.`);
+
+    // 3. Single-chapter / small PDF (<= 25 pages): send whole PDF text directly
+    if (pdf.numPages <= 25) {
+      const allText = pagesText.map((s) => `\n--- Page ${s.page} ---\n${s.text}`).join("");
+      return [{ text: allText.slice(0, 120000) }];
+    }
+
+    throw new Error(
+      `Could not find "${unitQuery}" in this ${pdf.numPages}-page PDF. Try typing the exact Chapter Title word (e.g., "Photosynthesis") or switch to PDF Page Range.`
+    );
   }
 
+  // Page Range mode
   const m = String(pageRangeStr || "").trim().match(/^(\d+)\s*-\s*(\d+)$/);
   const start = m ? Math.max(1, Number(m[1])) : 1;
   const end = m ? Math.min(pdf.numPages, Math.max(start, Number(m[2])), start + 24) : Math.min(pdf.numPages, 20);
@@ -1272,15 +1340,7 @@ async function extractPartsFromPdf(file, pdfMode, pageRangeStr, unitQuery, statu
   if (fullText.replace(/\s+/g, "").length > 300) return [{ text: fullText.slice(0, 120000) }];
 
   const imgEnd = Math.min(end, start + 9);
-  statusEl.textContent = `Scanned PDF — converting pages ${start}-${imgEnd}...`;
-  const parts = [];
-  for (let p = start; p <= imgEnd; p++) {
-    const page = await pdf.getPage(p), vp = page.getViewport({ scale: 1.35 });
-    const canvas = document.createElement("canvas"); canvas.width = vp.width; canvas.height = vp.height;
-    await page.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
-    parts.push({ inlineData: { mimeType: "image/jpeg", data: canvas.toDataURL("image/jpeg", 0.72).split(",")[1] } });
-  }
-  return parts;
+  return renderPdfPagesToImages(pdf, start, imgEnd, statusEl);
 }
 
 const TEXTBOOK_SCHEMA = {
