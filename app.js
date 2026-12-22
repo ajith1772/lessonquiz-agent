@@ -817,13 +817,23 @@ async function submitForApprovalOrPublish({ targetCollection, kindLabel, title, 
 
 async function loadAdminCollections() {
   if (!db || !state.isAdmin) return;
+
   try {
-    const [approvals, usersSnap] = await Promise.all([fetchCollection("pending_approvals"), getDocs(collection(db, "users"))]);
-    state.pendingApprovals = approvals;
-    const users = []; usersSnap.forEach((d) => users.push({ ...d.data(), _docId: d.id }));
+    state.pendingApprovals = await fetchCollection("pending_approvals");
+    renderApprovalList();
+  } catch (err) {
+    $("#approval-list").innerHTML = `<div class="error-banner">Approval load error: ${escapeHtml(err.message)}. Check Firestore Rules &amp; Publish.</div>`;
+  }
+
+  try {
+    const usersSnap = await getDocs(collection(db, "users"));
+    const users = [];
+    usersSnap.forEach((d) => users.push({ ...d.data(), _docId: d.id }));
     state.allUsers = users.sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
-    renderApprovalList(); renderUsersList();
-  } catch (err) { console.warn("Admin load:", err.message); }
+    renderUsersList();
+  } catch (err) {
+    $("#users-list").innerHTML = `<div class="error-banner">Users load error: ${escapeHtml(err.message)}. Ensure your lowercase email is in Firestore Rules isAdmin() and published.</div>`;
+  }
 }
 
 function countMediaInPayload(payload) {
@@ -1968,6 +1978,9 @@ function switchTab(tab) {
   state.activeTab = tab;
   $$(".nav-item, .mob-nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
   $$(".tab-view").forEach((v) => v.classList.toggle("active", v.id === `view-${tab}`));
+  if ((tab === "users" || tab === "approval") && state.isAdmin) {
+    loadAdminCollections();
+  }
 }
 
 function toggleTheme() {
