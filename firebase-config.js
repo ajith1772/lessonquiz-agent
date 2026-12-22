@@ -17,3 +17,4 @@ export const GENERATE_FUNCTION_URL =
 export const ADMIN_EMAILS = [
   "sreeboseaji@gmail.com"
 ];
+
