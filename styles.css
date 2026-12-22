@@ -756,3 +756,129 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
 .workspace-main.preview-mobile .tlm-bb-split {
   grid-template-columns: 1fr !important;
 }
+
+/* ==================== 100% WIDTH DIAGRAMS/MEDIA, MODIFY, FULLSCREEN & PRINT IDENTITY HEADER ==================== */
+.media-item-card {
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  margin-bottom: 10px;
+}
+
+.media-img-full {
+  width: 100% !important;
+  max-width: 100% !important;
+  height: auto !important;
+  display: block;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.media-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+.media-modify-form {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  display: grid;
+  gap: 6px;
+}
+
+/* Fullscreen Lightbox */
+.lightbox-inner {
+  position: relative;
+  width: 96vw;
+  max-width: 1100px;
+  max-height: 92vh;
+  background: #0d0d0d;
+  color: #fff;
+  border-radius: 14px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.lightbox-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.35);
+  z-index: 5;
+}
+.lightbox-content {
+  width: 100%;
+  max-height: 78vh;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+}
+.lightbox-content img {
+  width: 100%;
+  max-height: 76vh;
+  object-fit: contain;
+  background: #fff;
+  border-radius: 8px;
+}
+.lightbox-caption {
+  margin: 10px 0 0;
+  font-size: 0.9rem;
+  opacity: 0.85;
+  text-align: center;
+}
+
+/* Print Identity Header (A4 Portrait) */
+.print-identity-header {
+  border: 2px solid #111;
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  background: #fff;
+  color: #000;
+  break-inside: avoid;
+}
+.print-id-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid #bbb;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  gap: 10px;
+}
+.print-id-brand {
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.print-id-badge {
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  border: 1px solid #111;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.print-id-title {
+  margin: 0 0 6px;
+  font-size: 1.2rem;
+}
+.print-id-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-size: 0.85rem;
+  color: #222;
+}
