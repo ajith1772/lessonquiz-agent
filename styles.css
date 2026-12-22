@@ -516,3 +516,46 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
     page-break-before: always;
   }
 }
+
+/* ==================== LEVEL 4: PRINT CONTENT CLIPPING FIX + USER EDIT PANEL ==================== */
+.u-mod-panel {
+  width: 100%;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+  display: grid;
+  gap: 8px;
+}
+
+@media print {
+  body.printing-shared-sheet .print-only-sheet,
+  body.printing-shared-sheet .print-only-sheet .card,
+  body.printing-shared-sheet .print-only-sheet .lesson-document {
+    display: block !important;
+    overflow: visible !important;
+    height: auto !important;
+    position: static !important;
+  }
+
+  /* Prevent Chromium print engine from hiding CSS Grid rows across page breaks */
+  .lesson-step-grid-3,
+  .tlm-bb-split,
+  .options-grid {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+  .lesson-step-grid-3 .step-col-box {
+    flex: 1 1 30% !important;
+    min-width: 160px;
+  }
+  .tlm-bb-split .bb-subbox,
+  .tlm-bb-split .tlm-subbox {
+    flex: 1 1 46% !important;
+    min-width: 200px;
+  }
+  .lesson-step-card {
+    break-inside: auto !important;
+    page-break-inside: auto !important;
+  }
+}
