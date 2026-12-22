@@ -35,7 +35,7 @@ const state = {
   tbDetectedUnits: [],
   tbUnitsConfirmed: false,
   tbExtractedVerified: false,
-  tbExistingBookId: null, // Track cloud document for seamless multi-unit continuation
+  tbExistingBookId: null,
   sharedLessons: [],
   sharedActivities: [],
   sharedExams: [],
@@ -78,6 +78,47 @@ function isUserAdmin(user, profileData = null) {
   if (profileData?.isAdmin === true) return true;
   const email = (user?.email || "").trim().toLowerCase();
   return Boolean(email && ADMIN_EMAILS.map((e) => e.trim().toLowerCase()).includes(email));
+}
+
+// ==================== CORE DATA LOADERS (HOISTED) ====================
+async function fetchCollection(colName) {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, colName), orderBy("createdAt", "desc")));
+    const items = [];
+    snap.forEach((d) => items.push({ ...d.data(), _docId: d.id }));
+    return items;
+  } catch (e) {
+    console.warn(`fetchCollection (${colName}) warning:`, e.message);
+    return [];
+  }
+}
+
+async function loadPortalStatsAndPublicShowcase() {
+  if (!db) return;
+  try {
+    const [statsSnap, books, lessons, acts, exams] = await Promise.all([
+      getDoc(doc(db, "portal_stats", "summary")).catch(() => null),
+      fetchCollection("textbooks"),
+      fetchCollection("shared_lessons"),
+      fetchCollection("shared_activities"),
+      fetchCollection("shared_exams")
+    ]);
+    state.textbooks = books;
+    state.sharedLessons = lessons;
+    state.sharedActivities = acts;
+    state.sharedExams = exams;
+
+    const followers = statsSnap && statsSnap.exists() ? Number(statsSnap.data().followers || 0) : 0;
+    if ($("#stat-books")) $("#stat-books").textContent = String(books.length);
+    if ($("#stat-lessons")) $("#stat-lessons").textContent = String(lessons.length);
+    if ($("#stat-activities")) $("#stat-activities").textContent = String(acts.length);
+    if ($("#stat-exams")) $("#stat-exams").textContent = String(exams.length);
+    updateFollowButtonsUI(followers);
+    renderHomeShowcase();
+  } catch (err) {
+    console.warn("Stats/showcase load:", err.message);
+  }
 }
 
 // ==================== SIGN IN & PROFILE ====================
@@ -432,7 +473,7 @@ function printPublicOrShowcaseItemA4(item) {
       const p = rec.paper;
       bodyHtml = `<p><strong>Time:</strong> ${escapeHtml(p.time_allowed)} | <strong>Max Marks:</strong> ${escapeHtml(p.total_marks)}</p>
         <ul>${(p.general_instructions || []).map((x) => `<li>${escapeHtml(x)}</li>`).join("")}</ul>` +
-        (p.sections || []).map((s) => `<div class="lesson-section"><h4>${escapeHtml(s.section_name)}</h4>${(s.questions || []).map((q) => `<p><strong>${escapeHtml(q.q_no)}.</strong> ${escapeHtml(q.question)} <strong>[${escapeHtml(q.marks)}M]</strong></p><div class="answer-box ${show ? "" : "hidden"}">${escapeHtml(q.answer)}</div>`).join("")}</div>`).join("");
+        (p.sections || []).map((s) => `<div class="lesson-section"><h4>${escapeHtml(s.section_name)}</h4>${(s.questions || []).map((q) => `<p><strong>${escapeHtml(q.q_no)}.</strong> ${escapeHtml(q.question)} <strong>[${escapeHtml(q.marks)}M]</strong></p>`).join("")}</div>`).join("");
     }
   }
 
@@ -470,8 +511,7 @@ function downloadShowcaseItem(item) {
       text += `CWSN Support:\n${normalizeCwsnPoints(mp.plan.cwsn_support).map((p) => `- ${p}`).join("\n")}\nHomework: ${mp.plan.homework}\n`;
     });
   } else if (item.kind === "activity") {
-    const act = item.raw.activity;
-    text += `Objective: ${act.objective}\n\n${act.printable_content}\n\nAnswer Key:\n${act.answer_key}`;
+    text += `Objective: ${item.raw.activity.objective}\n\n${item.raw.activity.printable_content}\n\nAnswer Key:\n${item.raw.activity.answer_key}`;
   } else if (item.kind === "exam") {
     (item.raw.paper?.sections || []).forEach((s) => {
       text += `\n${s.section_name}\n`;
@@ -509,6 +549,68 @@ function renderShowcaseCategoryPills() {
     btn.addEventListener("click", () => { state.homeCategory = p.key; renderShowcaseCategoryPills(); renderHomeShowcase(); });
     box.appendChild(btn);
   });
+}
+
+function downloadTextbookSummary(book) {
+  const lines = [
+    `${book.title} (Class ${book.classLevel} • ${book.subject} • ${book.medium})`,
+    `Uploaded by: ${book.authorName || "Teacher"}${book.authorSchool ? ` (${book.authorSchool})` : ""}`,
+    ""
+  ];
+
+  if (book.book_summary) {
+    lines.push("OVERALL BOOK SUMMARY:", book.book_summary, "");
+  }
+
+  (book.units || []).forEach((u) => {
+    const pageTag = u.from_page ? ` (PDF Pages ${u.from_page}–${u.to_page || u.from_page})` : "";
+    lines.push(`==================================================`);
+    lines.push(`UNIT ${u.unit_number}: ${u.unit_title}${pageTag}`);
+    lines.push(`==================================================`);
+
+    const ci = u.chapter_intro;
+    if (ci && (ci.welcome_message || ci.highlights?.length)) {
+      lines.push("");
+      lines.push(`[${ci.heading || "Chapter Introduction / Welcome"}]`);
+      if (ci.welcome_message) lines.push(ci.welcome_message);
+      if (ci.highlights?.length) {
+        lines.push("Highlights:");
+        ci.highlights.forEach((h) => lines.push(`  * ${h}`));
+      }
+    }
+
+    if (u.summary) {
+      lines.push("");
+      lines.push("Unit Summary:", u.summary);
+    }
+
+    if (u.key_concepts?.length) {
+      lines.push("");
+      lines.push("Key Concepts: " + u.key_concepts.join(", "));
+    }
+
+    if (u.los?.length) {
+      lines.push("");
+      lines.push("Learning Outcomes (LOs):");
+      u.los.forEach((lo) => lines.push(`  - ${lo}`));
+    }
+
+    if (u.cos?.length) {
+      lines.push("");
+      lines.push("Concept / Course Outcomes (COs):");
+      u.cos.forEach((co) => lines.push(`  - ${co}`));
+    }
+
+    lines.push("", "");
+  });
+
+  const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/plain;charset=utf-8;" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${(book.title || "Textbook").replace(/[^a-z0-9]+/gi, "_")}_Units_COs.txt`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  showToast("Textbook Units, Chapter Intros & COs downloaded!");
 }
 
 function extractSharedMediaShowcaseItems() {
@@ -908,12 +1010,6 @@ function matchesConcerned(itemMetaOrBook) {
 // ==================== SHARED, SAVED & CROSS-LOGIN CO TRACKING ====================
 function normCoText(s) {
   return String(s || "").trim().replace(/\s+/g, " ").toLowerCase();
-}
-
-async function fetchCollection(colName) {
-  if (!db) return [];
-  const snap = await getDocs(query(collection(db, colName), orderBy("createdAt", "desc")));
-  const items = []; snap.forEach((d) => items.push({ ...d.data(), _docId: d.id })); return items;
 }
 
 function makeCoveredCosDocId(bookId, unitLabel) {
@@ -2028,7 +2124,6 @@ function renderSharedLessons() {
     const el = document.createElement("div"); el.className = "library-item";
     el.innerHTML = `
       <div><span class="${item.isUnitPlan ? "tangerine-badge" : "green-badge"}">${item.isUnitPlan ? "Unit Plan" : "Micro Plan"}</span>
-      ${item.isPublic ? `<span class="green-badge" style="margin-left:4px">🌐 Public</span>` : ""}
       <strong style="margin-left:6px">${escapeHtml(title)}</strong><div class="muted mt-sm">Class ${escapeHtml(item.meta?.classLevel || "?")} • ${escapeHtml(item.meta?.subject || "")} • By ${escapeHtml(item.authorName || "Teacher")}</div></div>
       <div class="library-item-actions"><button type="button" class="btn btn-primary btn-sm open-btn">Open</button>
       <button type="button" class="btn btn-outline btn-sm print-shared-btn" title="Print A4 Portrait">🖨️ Print</button>
@@ -2043,11 +2138,633 @@ function renderSharedLessons() {
   });
 }
 
+// ==================== PDF & IMAGE TEXTBOOK EXTRACTOR ====================
+async function computePdfHash(arrayBuffer) {
+  const hashBuf = await crypto.subtle.digest("SHA-256", arrayBuffer);
+  return Array.from(new Uint8Array(hashBuf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function findDuplicateTextbook(pdfHash, fileName, fileSize) {
+  const checkList = [
+    ...state.textbooks,
+    ...state.savedItems.filter((s) => s.savedType === "textbook").map((s) => s.payload)
+  ].filter(Boolean);
+
+  return checkList.find((b) =>
+    (pdfHash && b.pdfHash && b.pdfHash === pdfHash) ||
+    (fileName && fileSize && b.pdfFileName === fileName && Number(b.pdfFileSize) === Number(fileSize))
+  ) || null;
+}
+
+async function compressImageFileToPart(file, maxWidth = 1150) {
+  return new Promise((resolve, reject) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const scale = Math.min(1, maxWidth / img.width), canvas = document.createElement("canvas");
+      canvas.width = Math.round(img.width * scale); canvas.height = Math.round(img.height * scale);
+      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url); resolve({ inlineData: { mimeType: "image/jpeg", data: canvas.toDataURL("image/jpeg", 0.72).split(",")[1] } });
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Invalid image")); };
+    img.src = url;
+  });
+}
+
+async function renderPdfPagesToImages(pdf, startPage, endPage, statusEl) {
+  const parts = [];
+  for (let p = startPage; p <= endPage; p++) {
+    if (statusEl) statusEl.textContent = `Converting scanned page ${p} of ${endPage} for Vision AI...`;
+    const page = await pdf.getPage(p), vp = page.getViewport({ scale: 1.35 }), canvas = document.createElement("canvas");
+    canvas.width = vp.width; canvas.height = vp.height;
+    await page.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
+    parts.push({ inlineData: { mimeType: "image/jpeg", data: canvas.toDataURL("image/jpeg", 0.72).split(",")[1] } });
+  }
+  return parts;
+}
+
+function findBestUnitPageIndex(pagesText, unitQuery) {
+  const q = unitQuery.trim().toLowerCase(), numMatch = q.match(/\d+/), romans = ["", "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii"], candidates = [q];
+  if (numMatch) {
+    const n = Number(numMatch[0]), rom = romans[n] || "";
+    candidates.push(`unit ${n}`, `unit-${n}`, `unit:${n}`, `chapter ${n}`, `chapter-${n}`, `lesson ${n}`, `module ${n}`, `യൂണിറ്റ് ${n}`, `അധ്യായം ${n}`);
+    if (rom) candidates.push(`unit ${rom}`, `unit-${rom}`, `chapter ${rom}`, `part ${rom}`);
+  }
+  const matchesPage = (raw) => { const norm = raw.toLowerCase().replace(/\s+/g, " "), compact = norm.replace(/\s+/g, ""); return candidates.some((c) => norm.includes(c) || compact.includes(c.replace(/\s+/g, ""))); };
+  const bodyIdx = pagesText.findIndex((pt, idx) => idx >= 4 && matchesPage(pt.text));
+  return bodyIdx >= 0 ? bodyIdx : pagesText.findIndex((pt) => matchesPage(pt.text));
+}
+
+async function extractPartsFromPdf(file, pdfMode, pageRangeStr, unitQuery, statusEl) {
+  statusEl.textContent = "Loading PDF reader...";
+  const pdfjsLib = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.8.69/build/pdf.min.mjs");
+  pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.8.69/build/pdf.worker.min.mjs";
+  const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+  if (pdfMode === "unit" && unitQuery) {
+    statusEl.textContent = `Scanning PDF for "${unitQuery}" (${pdf.numPages} pages)...`;
+    const maxScan = Math.min(pdf.numPages, 120), pagesText = []; let totalChars = 0;
+    for (let p = 1; p <= maxScan; p++) {
+      const tc = await (await pdf.getPage(p)).getTextContent(), str = tc.items.map((it) => it.str).join(" ");
+      totalChars += str.replace(/\s+/g, "").length; pagesText.push({ page: p, text: str });
+    }
+    if (totalChars < 300) return renderPdfPagesToImages(pdf, 1, Math.min(pdf.numPages, 10), statusEl);
+    const idx = findBestUnitPageIndex(pagesText, unitQuery);
+    if (idx >= 0) {
+      const combined = pagesText.slice(idx, Math.min(pagesText.length, idx + 18)).map((s) => `\n--- Page ${s.page} ---\n${s.text}`).join("");
+      if (combined.replace(/\s+/g, "").length > 150) return [{ text: combined.slice(0, 120000) }];
+    }
+    if (pdf.numPages <= 25) return [{ text: pagesText.map((s) => `\n--- Page ${s.page} ---\n${s.text}`).join("").slice(0, 120000) }];
+    throw new Error(`Could not find "${unitQuery}" in this ${pdf.numPages}-page PDF. Try typing the Chapter Title word or switch to PDF Page Range.`);
+  }
+  const m = String(pageRangeStr || "").trim().match(/^(\d+)\s*-\s*(\d+)$/);
+  const start = m ? Math.max(1, Number(m[1])) : 1, end = m ? Math.min(pdf.numPages, Math.max(start, Number(m[2])), start + 24) : Math.min(pdf.numPages, 20);
+  statusEl.textContent = `Reading PDF pages ${start}-${end}...`;
+  let fullText = "";
+  for (let p = start; p <= end; p++) { const tc = await (await pdf.getPage(p)).getTextContent(); fullText += `\n--- Page ${p} ---\n${tc.items.map((it) => it.str).join(" ")}`; }
+  if (fullText.replace(/\s+/g, "").length > 300) return [{ text: fullText.slice(0, 120000) }];
+  return renderPdfPagesToImages(pdf, start, Math.min(end, start + 9), statusEl);
+}
+
+const TEXTBOOK_TOC_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    detected_title: { type: "STRING" },
+    units: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: { unit_number: { type: "STRING" }, unit_title: { type: "STRING" }, from_page: { type: "INTEGER" }, to_page: { type: "INTEGER" } },
+        required: ["unit_number", "unit_title", "from_page", "to_page"]
+      }
+    }
+  },
+  required: ["detected_title", "units"]
+};
+
+const TEXTBOOK_L6_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    book_summary: { type: "STRING" },
+    units: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          unit_number: { type: "STRING" }, unit_title: { type: "STRING" },
+          from_page: { type: "INTEGER" }, to_page: { type: "INTEGER" },
+          chapter_intro: {
+            type: "OBJECT",
+            properties: {
+              heading: { type: "STRING" },
+              welcome_message: { type: "STRING" },
+              highlights: { type: "ARRAY", items: { type: "STRING" } }
+            },
+            required: ["heading", "welcome_message", "highlights"]
+          },
+          summary: { type: "STRING" },
+          key_concepts: { type: "ARRAY", items: { type: "STRING" } },
+          los: { type: "ARRAY", items: { type: "STRING" } },
+          cos: { type: "ARRAY", items: { type: "STRING" } }
+        },
+        required: ["unit_number", "unit_title", "from_page", "to_page", "chapter_intro", "summary", "key_concepts", "los", "cos"]
+      }
+    }
+  },
+  required: ["book_summary", "units"]
+};
+
+async function handlePdfFileSelected(file) {
+  const upBox = $("#tb-upload-success"), errEl = $("#tb-error"), waitBox = $("#tb-please-wait");
+  errEl.classList.add("hidden"); upBox.classList.add("hidden");
+  waitBox.classList.remove("hidden");
+  $("#tb-please-wait-text").textContent = `Checking "${file.name}" and reading PDF pages...`;
+
+  state.tbUnitsConfirmed = false;
+  state.tbDetectedUnits = [];
+  state.tbLoadedPdf = null;
+  state.tbExistingBookId = null;
+  $("#tb-resume-prompt")?.classList.add("hidden");
+  $("#tb-step4-wrap")?.classList.add("hidden");
+  $("#tb-step5-wrap")?.classList.add("hidden");
+
+  try {
+    const arrayBuffer = await file.arrayBuffer();
+    const pdfHash = await computePdfHash(arrayBuffer);
+
+    // Check if textbook PDF already exists in cloud/saved
+    const existing = findDuplicateTextbook(pdfHash, file.name, file.size);
+    if (existing) {
+      state.tbExistingBookId = existing.id;
+      const extractedUnitCount = (existing.units || []).length;
+      $("#tb-resume-text").textContent = `"${existing.title}" is already registered (${extractedUnitCount} unit(s) extracted). You can continue extracting the remaining units from this file or start fresh.`;
+      $("#tb-resume-prompt")?.classList.remove("hidden");
+      if ($("#tb-title")) $("#tb-title").value = existing.title;
+    }
+
+    const pdfjsLib = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.8.69/build/pdf.min.mjs");
+    pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.8.69/build/pdf.worker.min.mjs";
+    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    const metaInfo = await pdf.getMetadata().catch(() => null);
+    const metaTitle = (metaInfo?.info?.Title || "").trim();
+
+    const pagesText = []; let totalChars = 0;
+    const maxRead = Math.min(pdf.numPages, 160);
+    for (let p = 1; p <= maxRead; p++) {
+      $("#tb-please-wait-text").textContent = `Reading PDF page ${p} of ${pdf.numPages}...`;
+      const tc = await (await pdf.getPage(p)).getTextContent();
+      const str = tc.items.map((it) => it.str).join(" ");
+      if (p <= 15) totalChars += str.replace(/\s+/g, "").length;
+      pagesText.push({ page: p, text: str });
+    }
+
+    const isScanned = totalChars < 300;
+    state.tbLoadedPdf = {
+      file, pdf, numPages: pdf.numPages, pagesText, isScanned, metaTitle,
+      pdfHash, pdfFileName: file.name, pdfFileSize: file.size,
+      existingDoc: existing
+    };
+
+    upBox.classList.remove("hidden");
+    upBox.textContent = `✅ Successful Uploading: ${file.name} (${pdf.numPages} PDF pages${isScanned ? " • Scanned/Vision mode" : ""})`;
+    if (!existing) {
+      await detectTitleAndUnitsFromPdf();
+    } else {
+      waitBox.classList.add("hidden");
+    }
+  } catch (err) {
+    waitBox.classList.add("hidden");
+    errEl.textContent = `PDF upload error: ${err.message}`;
+    errEl.classList.remove("hidden");
+  }
+}
+
+function refinePdfPageNumbersFromBody(pagesText, units, numPages) {
+  const foundStarts = units.map((u) => {
+    const titleWords = u.unit_title.toLowerCase().replace(/[^a-z0-9\u0D00-\u0D7F\s]/gi, " ").trim();
+    if (titleWords.length < 4) return u.from_page;
+    const hit = pagesText.find((pt, idx) => idx >= 4 && pt.text.toLowerCase().replace(/\s+/g, " ").includes(titleWords));
+    return hit ? hit.page : u.from_page;
+  });
+
+  return units.map((u, i) => {
+    const fromP = Math.max(1, Math.min(numPages, foundStarts[i] || u.from_page));
+    const nextStart = i + 1 < foundStarts.length ? foundStarts[i + 1] : null;
+    const toP = nextStart && nextStart > fromP ? nextStart - 1 : Math.max(fromP, Math.min(numPages, u.to_page));
+    return { ...u, from_page: fromP, to_page: toP };
+  });
+}
+
+async function detectTitleAndUnitsFromPdf() {
+  if (!state.tbLoadedPdf) return;
+  const { pdf, numPages, pagesText, isScanned, metaTitle, file, existingDoc } = state.tbLoadedPdf;
+  const waitBox = $("#tb-please-wait"), errEl = $("#tb-error");
+  errEl.classList.add("hidden");
+  waitBox.classList.remove("hidden");
+  $("#tb-please-wait-text").textContent = "Please wait — auto-detecting Book Title, Units & PDF Page Numbers...";
+
+  state.tbUnitsConfirmed = false;
+  $("#tb-step5-wrap")?.classList.add("hidden");
+  if ($("#tb-confirm-units-btn")) $("#tb-confirm-units-btn").disabled = false;
+  if ($("#tb-reextract-units-btn")) $("#tb-reextract-units-btn").disabled = false;
+  if ($("#tb-units-verified-badge")) {
+    $("#tb-units-verified-badge").textContent = "Pending Verification";
+    $("#tb-units-verified-badge").className = "tangerine-badge";
+  }
+
+  try {
+    const hintStr = ($("#tb-toc-pages-hint")?.value || "").trim();
+    const m = hintStr.match(/^(\d+)\s*-\s*(\d+)$/);
+    const startP = m ? Math.max(1, Number(m[1])) : 1;
+    const endP = m ? Math.min(numPages, Math.max(startP, Number(m[2])), startP + 14) : Math.min(numPages, isScanned ? 8 : 14);
+
+    let parts = [];
+    if (isScanned) {
+      parts = await renderPdfPagesToImages(pdf, startP, Math.min(endP, startP + 7), $("#tb-please-wait-text"));
+    } else {
+      const openingText = pagesText.slice(startP - 1, endP).map((s) => `\n--- PDF Page ${s.page} ---\n${s.text}`).join("");
+      parts = [{ text: openingText.slice(0, 60000) }];
+    }
+
+    const ctx = getActiveContext();
+    const res = await callBackend({
+      taskType: "accurate",
+      systemPrompt:
+        "Inspect the opening pages (Cover, Title Page, and Table of Contents) of this textbook PDF. " +
+        "1) Return detected_title (clean full textbook title; use metadata/filename hint only if cover text is unclear). " +
+        "2) Return ALL units/chapters found in the textbook with exact PDF page numbers (from_page to to_page, within 1.." + numPages + "). " +
+        "If the Table of Contents lists printed book page numbers, account for front-matter offset using the --- PDF Page X --- headers if visible.",
+      parts: [{ text: `File Name: ${file.name}\nPDF Metadata Title: ${metaTitle}\nTotal PDF Pages: ${numPages}\nClass: ${ctx.classLevel}\nSubject: ${ctx.subject}\nMedium: ${ctx.medium}\nDetect Book Title and list ALL Units with PDF From–To page numbers.` }, ...parts],
+      responseSchema: TEXTBOOK_TOC_SCHEMA
+    });
+
+    if (res.detected_title && $("#tb-title")) $("#tb-title").value = res.detected_title;
+
+    // Check which units were already extracted in the cloud document
+    const alreadyExtractedNums = new Set((existingDoc?.units || []).map((u) => String(u.unit_number)));
+
+    let units = (res.units || []).map((u) => {
+      const numStr = String(u.unit_number || "").trim();
+      return {
+        checked: !alreadyExtractedNums.has(numStr),
+        unit_number: numStr,
+        unit_title: String(u.unit_title || "").trim(),
+        from_page: Math.max(1, Math.min(numPages, Number(u.from_page) || 1)),
+        to_page: Math.max(1, Math.min(numPages, Number(u.to_page) || numPages)),
+        alreadyExtracted: alreadyExtractedNums.has(numStr)
+      };
+    });
+
+    if (!isScanned && units.length) units = refinePdfPageNumbersFromBody(pagesText, units, numPages);
+
+    state.tbDetectedUnits = units;
+    $("#tb-step4-wrap")?.classList.remove("hidden");
+    renderDetectedUnitsForStep4();
+    showToast(`Detected "${$("#tb-title")?.value}" with ${units.length} unit(s). Verify & Confirm!`);
+  } catch (err) {
+    errEl.textContent = err.message; errEl.classList.remove("hidden");
+  } finally {
+    waitBox.classList.add("hidden");
+  }
+}
+
+function renderDetectedUnitsForStep4() {
+  const box = $("#tb-detected-units-list"); if (!box) return;
+  box.innerHTML = "";
+  if (!state.tbDetectedUnits.length) {
+    box.innerHTML = `<p class="muted">No units detected. Enter TOC pages (e.g., 3-8) and click Re-Extract.</p>`;
+    return;
+  }
+
+  state.tbDetectedUnits.forEach((u) => {
+    const row = document.createElement("div");
+    row.className = "unit-verify-row";
+    row.innerHTML = `
+      <div class="unit-verify-top">
+        <input type="text" class="inline-edit-input du-num" value="${escapeHtml(u.unit_number)}" style="width:62px" title="Unit No"/>
+        <input type="text" class="inline-edit-input du-title" value="${escapeHtml(u.unit_title)}" style="flex:1;min-width:140px" title="Unit Title"/>
+        ${u.alreadyExtracted ? `<span class="green-badge" style="font-size:0.7rem">In Cloud</span>` : ""}
+      </div>
+      <div class="unit-pages-row">
+        <span>PDF Pages:</span>
+        <input type="number" class="du-from" min="1" max="${state.tbLoadedPdf?.numPages || 999}" value="${u.from_page}" title="From PDF Page"/>
+        <span>to</span>
+        <input type="number" class="du-to" min="1" max="${state.tbLoadedPdf?.numPages || 999}" value="${u.to_page}" title="To PDF Page"/>
+        <button type="button" class="btn btn-outline btn-sm du-peek-btn" title="Preview PDF Page">👁️ Peek</button>
+      </div>
+      <div class="pdf-peek-box hidden"></div>`;
+
+    row.querySelector(".du-num").addEventListener("input", (e) => { u.unit_number = e.target.value; });
+    row.querySelector(".du-title").addEventListener("input", (e) => { u.unit_title = e.target.value; });
+    row.querySelector(".du-from").addEventListener("input", (e) => { u.from_page = Number(e.target.value) || 1; });
+    row.querySelector(".du-to").addEventListener("input", (e) => { u.to_page = Number(e.target.value) || u.from_page; });
+
+    row.querySelector(".du-peek-btn").addEventListener("click", async () => {
+      const peekBox = row.querySelector(".pdf-peek-box");
+      if (!peekBox.classList.contains("hidden")) { peekBox.classList.add("hidden"); return; }
+      if (!state.tbLoadedPdf?.pdf) return;
+      const pNum = Math.max(1, Math.min(state.tbLoadedPdf.numPages, Number(row.querySelector(".du-from").value) || 1));
+      peekBox.classList.remove("hidden");
+      peekBox.innerHTML = `<small class="muted">Rendering PDF Page ${pNum}...</small>`;
+      const page = await state.tbLoadedPdf.pdf.getPage(pNum);
+      const vp = page.getViewport({ scale: 0.7 });
+      const canvas = document.createElement("canvas");
+      canvas.width = vp.width; canvas.height = vp.height;
+      await page.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
+      peekBox.innerHTML = `<div class="muted mb-sm">PDF Page ${pNum}</div>`;
+      peekBox.appendChild(canvas);
+    });
+
+    box.appendChild(row);
+  });
+}
+
+function renderStep5UnitSelector() {
+  const wrap = $("#tb-step5-wrap"), list = $("#tb-select-units-list");
+  if (!wrap || !list) return;
+  wrap.classList.remove("hidden");
+  list.innerHTML = "";
+  state.tbDetectedUnits.forEach((u) => {
+    const row = document.createElement("div");
+    row.className = "co-check-row";
+    row.innerHTML = `
+      <label class="co-check-label">
+        <input type="checkbox" class="s5-unit-cb" ${u.checked ? "checked" : ""}/>
+        <span>
+          <strong>Unit ${escapeHtml(u.unit_number)}:</strong> ${escapeHtml(u.unit_title)}
+          <small class="muted">(PDF Pages ${u.from_page}–${u.to_page})</small>
+          ${u.alreadyExtracted ? `<span class="green-badge" style="font-size:0.68rem;margin-left:4px">Already in Cloud</span>` : ""}
+        </span>
+      </label>`;
+    row.querySelector(".s5-unit-cb").addEventListener("change", (e) => { u.checked = e.target.checked; });
+    list.appendChild(row);
+  });
+}
+
+async function handleTextbookSubmit(e) {
+  e.preventDefault();
+  const statusEl = $("#tb-status"), errEl = $("#tb-error");
+  statusEl.classList.add("hidden"); errEl.classList.add("hidden");
+  const ctx = getActiveContext(), sourceType = $("#tb-source-type").value;
+  const title = $("#tb-title").value.trim(), extraNotes = $("#tb-notes").value.trim();
+  const btn = $("#tb-submit-btn"); btn.disabled = true;
+
+  try {
+    statusEl.classList.remove("hidden");
+    let parts = [], selectedUnitSummary = "", pdfMeta = {};
+
+    if (sourceType === "pdf") {
+      if (!state.tbLoadedPdf) throw new Error("Please select and upload a PDF file first.");
+      if (!state.tbUnitsConfirmed) throw new Error("Please confirm Step 4 (Units & PDF Page Numbers) first.");
+
+      const picked = state.tbDetectedUnits.filter((u) => u.checked);
+      if (!picked.length) throw new Error("Please select at least one Unit in Step 5 to extract.");
+
+      const { pdf, pagesText, isScanned, numPages, pdfHash, pdfFileName, pdfFileSize } = state.tbLoadedPdf;
+      pdfMeta = { pdfHash, pdfFileName, pdfFileSize };
+
+      if (isScanned) {
+        statusEl.textContent = "Converting selected chapters for Vision AI...";
+        for (const u of picked) {
+          const endCap = Math.min(u.to_page, u.from_page + 7, numPages);
+          const uImgs = await renderPdfPagesToImages(pdf, u.from_page, endCap, statusEl);
+          parts.push({ text: `CHAPTER / UNIT ${u.unit_number}: ${u.unit_title} (PDF Pages ${u.from_page}-${u.to_page}):` }, ...uImgs);
+        }
+      } else {
+        let unitsText = "";
+        picked.forEach((u) => {
+          const slice = pagesText.slice(u.from_page - 1, Math.min(numPages, u.to_page));
+          unitsText += `\n=== CHAPTER / UNIT ${u.unit_number}: ${u.unit_title} (PDF Pages ${u.from_page}-${u.to_page}) ===\n` +
+            slice.map((s) => `\n--- PDF Page ${s.page} ---\n${s.text}`).join("");
+        });
+        parts = [{ text: unitsText.slice(0, 125000) }];
+      }
+      selectedUnitSummary = picked.map((u) => `Unit ${u.unit_number}: ${u.unit_title} (PDF Pages ${u.from_page}-${u.to_page})`).join("\n");
+    } else {
+      const files = Array.from($("#tb-images-files").files || []).slice(0, 10);
+      if (!files.length) throw new Error("Select textbook images.");
+      statusEl.textContent = `Compressing ${files.length} image(s)...`;
+      parts = await Promise.all(files.map((f) => compressImageFileToPart(f)));
+    }
+
+    statusEl.textContent = "Extracting Chapter Introduction / Welcome Page, LOs & COs...";
+    const extracted = await callBackend({
+      taskType: "accurate",
+      systemPrompt:
+        "You are an expert SCERT/NCERT curriculum analyzer. " +
+        "For EACH selected chapter/unit, extract:\n" +
+        "1) chapter_intro: the Chapter's own Introduction / Welcome Page (the opening introductory text, motivational story, discussion hook, or overview at the start of that chapter), with heading, welcome_message, and key highlights[].\n" +
+        "2) summary & key_concepts.\n" +
+        "3) ALL Learning Outcomes (los, e.g. 'LO1: ...') and ALL Concept/Course Outcomes (cos, e.g. 'CO1: ...') for that chapter.",
+      parts: [{
+        text: `Title: ${title}\nClass: ${ctx.classLevel}\nSubject: ${ctx.subject}\nMedium: ${ctx.medium}\n` +
+          (selectedUnitSummary ? `Selected Units:\n${selectedUnitSummary}\n` : "") +
+          (extraNotes ? `Instructions:\n${extraNotes}\n` : "") +
+          "Extract each selected chapter's Introduction/Welcome Page, all LOs, and all COs clearly."
+      }, ...parts],
+      responseSchema: TEXTBOOK_L6_SCHEMA
+    });
+
+    if (!extracted.units?.length) throw new Error("No units extracted.");
+
+    // Seamless Continuation: merge with existing cloud units if continuing
+    let combinedUnits = extracted.units;
+    let existingDoc = state.tbLoadedPdf?.existingDoc;
+    if (existingDoc && Array.isArray(existingDoc.units)) {
+      const newUnitNums = new Set(extracted.units.map((u) => String(u.unit_number)));
+      const priorUnits = existingDoc.units.filter((u) => !newUnitNums.has(String(u.unit_number)));
+      combinedUnits = [...priorUnits, ...extracted.units].sort((a, b) => Number(a.unit_number || 0) - Number(b.unit_number || 0));
+    }
+
+    const draftBook = {
+      id: state.tbExistingBookId || existingDoc?.id || `book_${Date.now()}`,
+      createdAt: existingDoc?.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      classLevel: ctx.classLevel,
+      subject: ctx.subject,
+      medium: ctx.medium,
+      title,
+      sourceType: sourceType === "pdf" ? "PDF" : "Images",
+      ...pdfMeta,
+      book_summary: extracted.book_summary || existingDoc?.book_summary || "",
+      units: combinedUnits,
+      isDraft: true,
+      authorId: state.user.uid,
+      authorName: state.profile.name || state.user.email,
+      authorSchool: state.profile.school || ""
+    };
+
+    state.tbExtractedVerified = false;
+    renderSelectedTextbook(draftBook, true);
+    showToast("Extracted! Review, Add/Modify/Delete on the right, then tick Verify to Save & Share.");
+  } catch (err) {
+    errEl.textContent = err.message; errEl.classList.remove("hidden");
+  } finally {
+    statusEl.classList.add("hidden"); btn.disabled = false;
+  }
+}
+
+function resetTextbookExtractorForm() {
+  state.tbLoadedPdf = null;
+  state.tbDetectedUnits = [];
+  state.tbUnitsConfirmed = false;
+  state.tbExtractedVerified = false;
+  state.tbExistingBookId = null;
+  if ($("#tb-pdf-file")) $("#tb-pdf-file").value = "";
+  if ($("#tb-title")) $("#tb-title").value = "";
+  if ($("#tb-toc-pages-hint")) $("#tb-toc-pages-hint").value = "";
+  $("#tb-upload-success")?.classList.add("hidden");
+  $("#tb-resume-prompt")?.classList.add("hidden");
+  $("#tb-step4-wrap")?.classList.add("hidden");
+  $("#tb-step5-wrap")?.classList.add("hidden");
+  $("#tb-detail-card")?.classList.add("hidden");
+  if ($("#tb-confirm-units-btn")) $("#tb-confirm-units-btn").disabled = false;
+  if ($("#tb-reextract-units-btn")) $("#tb-reextract-units-btn").disabled = false;
+}
+
+function renderSelectedTextbook(book, isEditableDraft = false) {
+  state.selectedTextbook = book;
+  $("#tb-detail-card")?.classList.remove("hidden");
+  if ($("#tb-detail-title")) $("#tb-detail-title").textContent = `${book.title} (Class ${book.classLevel} • ${book.subject})`;
+  if ($("#tb-detail-meta")) $("#tb-detail-meta").textContent = `${book.medium} • By ${book.authorName} • ${book.units.length} Unit(s)${book.isDraft ? " • Draft (Verify to Save/Share)" : ""}`;
+
+  const verifyCb = $("#tb-verify-checkbox");
+  if (verifyCb) {
+    verifyCb.checked = !book.isDraft && state.tbExtractedVerified;
+    if ($("#tb-save-btn")) $("#tb-save-btn").disabled = !verifyCb.checked;
+    if ($("#tb-publish-btn")) $("#tb-publish-btn").disabled = !verifyCb.checked;
+  }
+
+  const container = $("#tb-units-preview"); if (!container) return;
+  container.innerHTML = "";
+  (book.units || []).forEach((u, uIdx) => {
+    const uCard = document.createElement("div"); uCard.className = "unit-card";
+    const pageTag = u.from_page ? ` (PDF Pages ${u.from_page}–${u.to_page || u.from_page})` : "";
+    const cIntro = u.chapter_intro;
+
+    uCard.innerHTML = `
+      <div class="toolbar-top" style="margin-bottom:4px">
+        <h4 style="margin:0">Unit ${escapeHtml(u.unit_number)}: ${escapeHtml(u.unit_title)}${escapeHtml(pageTag)}</h4>
+        <div class="action-bar">
+          <button type="button" class="icon-btn sm u-mod-btn" title="Modify Unit">✏️</button>
+          <button type="button" class="icon-btn sm u-del-btn" title="Delete Unit">🗑️</button>
+        </div>
+      </div>
+
+      <div class="ch-intro-slot mb-sm">
+        ${cIntro && (cIntro.welcome_message || cIntro.highlights?.length) ? `
+          <div class="welcome-intro-card">
+            <div class="toolbar-top" style="margin-bottom:4px">
+              <strong style="color:var(--tangerine)">👋 ${escapeHtml(cIntro.heading || "Chapter Introduction / Welcome")}</strong>
+              <div class="action-bar">
+                <button type="button" class="co-copy-btn ci-edit-btn" title="Modify Chapter Intro">✏️</button>
+                <button type="button" class="co-copy-btn ci-del-btn" title="Delete Chapter Intro">🗑️</button>
+              </div>
+            </div>
+            <p style="margin:4px 0;font-size:0.88rem">${escapeHtml(cIntro.welcome_message || "")}</p>
+            ${(cIntro.highlights || []).length ? `<ul style="margin:4px 0;padding-left:18px;font-size:0.85rem">${cIntro.highlights.map((h) => `<li>${escapeHtml(h)}</li>`).join("")}</ul>` : ""}
+            <div class="ci-edit-form hidden mt-sm">
+              <input type="text" class="inline-edit-input ci-head" value="${escapeHtml(cIntro.heading || "")}" placeholder="Chapter Intro Heading"/>
+              <textarea class="inline-edit-area ci-msg mt-sm" placeholder="Chapter Welcome / Intro text...">${escapeHtml(cIntro.welcome_message || "")}</textarea>
+              <textarea class="inline-edit-area ci-hl mt-sm" placeholder="Highlights (one per line)">${escapeHtml((cIntro.highlights || []).join("\n"))}</textarea>
+              <button type="button" class="btn btn-primary btn-sm mt-sm ci-save-btn">Save Chapter Intro</button>
+            </div>
+          </div>` : `<button type="button" class="btn btn-outline btn-sm add-ci-btn">+ Add Chapter Intro / Welcome</button>`}
+      </div>
+
+      <p class="muted">${escapeHtml(u.summary || "")}</p>
+      <div class="u-edit-box hidden mb-sm">
+        <div class="form-grid-2">
+          <input type="text" class="inline-edit-input ue-num" value="${escapeHtml(u.unit_number)}" placeholder="Unit No"/>
+          <input type="text" class="inline-edit-input ue-title" value="${escapeHtml(u.unit_title)}" placeholder="Unit Title"/>
+        </div>
+        <textarea class="inline-edit-area ue-sum mt-sm" placeholder="Unit Summary">${escapeHtml(u.summary || "")}</textarea>
+        <button type="button" class="btn btn-primary btn-sm mt-sm ue-save-btn">Save Unit</button>
+      </div>
+      <div class="mt-sm">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <strong style="font-size:0.84rem;color:var(--green)">Learning Outcomes (LOs)</strong>
+          <button type="button" class="btn btn-outline btn-sm add-lo-btn">+ Add LO</button>
+        </div>
+        <div class="lo-rows-box"></div>
+      </div>
+      <div class="mt-sm">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <strong style="font-size:0.84rem;color:var(--tangerine)">Concept / Course Outcomes (COs)</strong>
+          <button type="button" class="btn btn-outline btn-sm add-co-btn">+ Add CO</button>
+        </div>
+        <div class="co-rows-box"></div>
+      </div>`;
+
+    uCard.querySelector(".ci-edit-btn")?.addEventListener("click", () => uCard.querySelector(".ci-edit-form").classList.toggle("hidden"));
+    uCard.querySelector(".ci-del-btn")?.addEventListener("click", () => { u.chapter_intro = null; renderSelectedTextbook(book, isEditableDraft); });
+    uCard.querySelector(".ci-save-btn")?.addEventListener("click", () => {
+      u.chapter_intro = {
+        heading: uCard.querySelector(".ci-head").value.trim() || "Chapter Introduction",
+        welcome_message: uCard.querySelector(".ci-msg").value.trim(),
+        highlights: uCard.querySelector(".ci-hl").value.split("\n").map((x) => x.trim()).filter(Boolean)
+      };
+      renderSelectedTextbook(book, isEditableDraft);
+    });
+    uCard.querySelector(".add-ci-btn")?.addEventListener("click", () => {
+      u.chapter_intro = { heading: "Chapter Introduction / Welcome", welcome_message: "Welcome to this chapter.", highlights: [] };
+      renderSelectedTextbook(book, isEditableDraft);
+    });
+
+    uCard.querySelector(".u-mod-btn").addEventListener("click", () => uCard.querySelector(".u-edit-box").classList.toggle("hidden"));
+    uCard.querySelector(".ue-save-btn").addEventListener("click", () => {
+      u.unit_number = uCard.querySelector(".ue-num").value.trim() || u.unit_number;
+      u.unit_title = uCard.querySelector(".ue-title").value.trim() || u.unit_title;
+      u.summary = uCard.querySelector(".ue-sum").value.trim();
+      renderSelectedTextbook(book, isEditableDraft);
+    });
+    uCard.querySelector(".u-del-btn").addEventListener("click", () => {
+      if (!confirm(`Delete Unit ${u.unit_number}: ${u.unit_title}?`)) return;
+      book.units.splice(uIdx, 1); renderSelectedTextbook(book, isEditableDraft);
+    });
+
+    const renderOutcomeList = (arr, boxEl, isLo) => {
+      boxEl.innerHTML = "";
+      arr.forEach((txt, oIdx) => {
+        const r = document.createElement("div"); r.className = `outcome-edit-row ${isLo ? "is-lo" : ""}`;
+        r.innerHTML = `<span style="flex:1">${escapeHtml(txt)}</span><div class="action-bar"><button type="button" class="co-copy-btn o-edit" title="Modify">✏️</button><button type="button" class="co-copy-btn o-del" title="Delete">🗑️</button></div>`;
+        r.querySelector(".o-edit").addEventListener("click", () => { const next = prompt(`Edit ${isLo ? "LO" : "CO"}:`, txt); if (next !== null && next.trim()) { arr[oIdx] = next.trim(); renderSelectedTextbook(book, isEditableDraft); } });
+        r.querySelector(".o-del").addEventListener("click", () => { arr.splice(oIdx, 1); renderSelectedTextbook(book, isEditableDraft); });
+        boxEl.appendChild(r);
+      });
+    };
+
+    if (!u.los) u.los = []; if (!u.cos) u.cos = [];
+    renderOutcomeList(u.los, uCard.querySelector(".lo-rows-box"), true);
+    renderOutcomeList(u.cos, uCard.querySelector(".co-rows-box"), false);
+    uCard.querySelector(".add-lo-btn").addEventListener("click", () => { const v = prompt("Enter new Learning Outcome (LO):"); if (v && v.trim()) { u.los.push(v.trim()); renderSelectedTextbook(book, isEditableDraft); } });
+    uCard.querySelector(".add-co-btn").addEventListener("click", () => { const v = prompt("Enter new Concept/Course Outcome (CO):"); if (v && v.trim()) { u.cos.push(v.trim()); renderSelectedTextbook(book, isEditableDraft); } });
+    container.appendChild(uCard);
+  });
+}
+
+function renderTextbooksList() {
+  const list = $("#tb-list"); if (!list) return;
+  const q = ($("#tb-search")?.value || "").trim().toLowerCase();
+  const filtered = state.textbooks.filter((b) => matchesConcerned(b) && (!q || `${b.title} ${b.subject} ${b.authorName}`.toLowerCase().includes(q)));
+  if ($("#tb-count-badge")) $("#tb-count-badge").textContent = String(filtered.length);
+  list.innerHTML = filtered.length ? "" : `<p class="muted">No textbooks match your active Class & Subject.</p>`;
+  filtered.forEach((b) => {
+    const totalCos = (b.units || []).reduce((acc, u) => acc + (u.cos?.length || 0), 0), docId = b._docId || b.id;
+    const el = document.createElement("div"); el.className = "library-item";
+    el.innerHTML = `<div><span class="green-badge">Class ${escapeHtml(b.classLevel)} • ${escapeHtml(b.subject)}</span> <strong style="margin-left:6px">${escapeHtml(b.title)}</strong><div class="muted mt-sm">${b.units.length} Units • ${totalCos} COs • By ${escapeHtml(b.authorName)}</div></div>
+      <div class="library-item-actions"><button type="button" class="icon-btn sm open-btn" title="View">👁️</button><button type="button" class="icon-btn sm dl-btn" title="Download">⬇️</button>${state.isAdmin ? `<button type="button" class="icon-btn sm admin-del-btn" style="color:var(--danger)" title="Delete">🗑️</button>` : ""}</div>`;
+    el.querySelector(".open-btn").addEventListener("click", () => renderSelectedTextbook(b, false));
+    el.querySelector(".dl-btn").addEventListener("click", () => downloadTextbookSummary(b));
+    const d = el.querySelector(".admin-del-btn"); if (d) d.addEventListener("click", () => adminDeleteSharedItem("textbooks", docId));
+    list.appendChild(el);
+  });
+}
+
 // ==================== NAVIGATION & EVENT WIRING ====================
 function switchTab(tab) {
   state.activeTab = tab;
   $$(".nav-item, .mob-nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
   $$(".tab-view").forEach((v) => v.classList.toggle("active", v.id === `view-${tab}`));
+  if (tab === "saved") loadSavedItems();
   if (tab === "lesson") refreshGlobalCoLocks();
   if ((tab === "users" || tab === "approval") && state.isAdmin) loadAdminCollections();
 }
@@ -2066,7 +2783,6 @@ function init() {
   ["#landing-theme-btn", "#desk-theme-btn", "#mob-theme-btn"].forEach((s) => { if ($(s)) $(s).textContent = ico; });
   ["#landing-theme-btn", "#desk-theme-btn", "#mob-theme-btn"].forEach((s) => $(s)?.addEventListener("click", toggleTheme));
 
-  // Initialize Firebase immediately
   initFirebase();
 
   $("#close-lightbox-btn")?.addEventListener("click", () => { if ($("#lightbox-content")) $("#lightbox-content").innerHTML = ""; $("#media-lightbox-modal")?.classList.add("hidden"); });
@@ -2164,6 +2880,7 @@ function init() {
 
   $("#tb-resume-fresh-btn")?.addEventListener("click", () => {
     $("#tb-resume-prompt")?.classList.add("hidden");
+    state.tbExistingBookId = null;
     detectTitleAndUnitsFromPdf();
   });
 
