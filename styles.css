@@ -486,3 +486,105 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
     page-break-before: always;
   }
 }
+/* ==================== LEVEL 6: TEXTBOOK UNIT VERIFICATION & RIGHT-SIDE EDITOR ==================== */
+.tb-verify-box {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+}
+
+.tb-detected-units-list {
+  display: grid;
+  gap: 8px;
+}
+
+.unit-verify-row {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: grid;
+  gap: 6px;
+}
+
+.unit-verify-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.unit-verify-top input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--green);
+  flex-shrink: 0;
+}
+
+.unit-pages-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 0.82rem;
+}
+
+.unit-pages-row input[type="number"] {
+  width: 74px !important;
+  min-height: 34px !important;
+  padding: 4px 6px !important;
+}
+
+.pdf-peek-box {
+  margin-top: 6px;
+  padding: 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  text-align: center;
+}
+
+.pdf-peek-box canvas {
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+}
+
+.verify-gate-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  background: var(--green-soft);
+  border: 1px solid var(--green);
+  border-radius: 10px;
+}
+
+.welcome-intro-card {
+  background: var(--tangerine-soft);
+  border: 1px solid var(--tangerine);
+  border-left: 4px solid var(--tangerine);
+  border-radius: 10px;
+  padding: 12px;
+}
+
+.outcome-edit-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  margin-top: 5px;
+  border-radius: 6px;
+  background: var(--surface);
+  border-left: 3px solid var(--tangerine);
+  font-size: 0.84rem;
+}
+
+.outcome-edit-row.is-lo {
+  border-left-color: var(--green);
+}
