@@ -108,7 +108,7 @@ async function handleSigninEmail(e) {
   e.preventDefault();
   const errBox = $("#si-error"); errBox.classList.add("hidden");
   try {
-    if (!auth) throw new Error("Firebase not configured.");
+    if (!auth) throw new Error("Firebase not configured. Check docs/firebase-config.js.");
     const { email, password } = validateSigninInputs();
     await signInWithEmailAndPassword(auth, email, password);
     $("#signin-modal").classList.add("hidden");
@@ -121,7 +121,7 @@ async function handleSigninEmail(e) {
 async function handleCreateEmailLogin() {
   const errBox = $("#si-error"); errBox.classList.add("hidden");
   try {
-    if (!auth) throw new Error("Firebase not configured.");
+    if (!auth) throw new Error("Firebase not configured. Check docs/firebase-config.js.");
     const { email, password } = validateSigninInputs();
     await createUserWithEmailAndPassword(auth, email, password);
     $("#signin-modal").classList.add("hidden");
@@ -134,7 +134,7 @@ async function handleCreateEmailLogin() {
 
 async function handleSigninGoogle() {
   const errBox = $("#si-error"); errBox.classList.add("hidden");
-  if (!auth) { errBox.textContent = "Firebase not configured."; errBox.classList.remove("hidden"); return; }
+  if (!auth) { errBox.textContent = "Firebase not configured. Check docs/firebase-config.js."; errBox.classList.remove("hidden"); return; }
   const provider = new GoogleAuthProvider();
   try {
     await signInWithPopup(auth, provider);
@@ -642,26 +642,14 @@ function initFirebase() {
       state.profile = { ...state.profile, ...snap.data() };
     } else {
       state.profile = {
-        name: user.displayName || "",
-        mobile: "",
-        email: user.email || "",
-        designation: "",
-        school: "",
-        photoURL: user.photoURL || "",
-        preferredClass: "7",
-        preferredSubject: "",
-        preferredMedium: "English",
-        assignments: [],
-        termsAccepted: false,
-        profileCompleted: false,
-        following: isCurrentlyFollowing(),
-        isAdmin: false
+        name: user.displayName || "", mobile: "", email: user.email || "", designation: "", school: "",
+        photoURL: user.photoURL || "", preferredClass: "7", preferredSubject: "", preferredMedium: "English",
+        assignments: [], termsAccepted: false, profileCompleted: false, following: isCurrentlyFollowing(), isAdmin: false
       };
     }
 
     state.isAdmin = isUserAdmin(user, state.profile) || Boolean(adminDocSnap?.exists());
 
-    // Block enforcement for blocked non-admin users
     if (state.profile.blocked === true && !state.isAdmin) {
       await signOut(auth);
       showToast("Your account has been blocked by the Administrator.");
@@ -727,7 +715,7 @@ function updateUserUI() {
   }
 }
 
-// ==================== TOP CONTEXT SELECTORS ====================
+// ==================== TOP CONTEXT SELECTORS (TEACHERS + ADMIN ALL) ====================
 function populateTopContextSelectors() {
   const medSel = $("#ctx-medium-select");
   const csSel = $("#ctx-class-subject-select");
@@ -735,12 +723,10 @@ function populateTopContextSelectors() {
   const admCls = $("#ctx-admin-class");
   const admSubj = $("#ctx-admin-subject");
 
-  // Manage "All Mediums" option exclusively for Admin
   const existingAllOpt = medSel.querySelector('option[value="all"]');
   if (state.isAdmin && !existingAllOpt) {
     const opt = document.createElement("option");
-    opt.value = "all";
-    opt.textContent = "All Mediums";
+    opt.value = "all"; opt.textContent = "All Mediums";
     medSel.insertBefore(opt, medSel.firstChild);
   } else if (!state.isAdmin && existingAllOpt) {
     existingAllOpt.remove();
@@ -767,8 +753,7 @@ function populateTopContextSelectors() {
     csSel.innerHTML = "";
     pairs.forEach((p, idx) => {
       const opt = document.createElement("option");
-      opt.value = `${p.classLevel}|||${p.subject}`;
-      opt.textContent = `Class ${p.classLevel} • ${p.subject}`;
+      opt.value = `${p.classLevel}|||${p.subject}`; opt.textContent = `Class ${p.classLevel} • ${p.subject}`;
       if (String(p.classLevel) === String(state.profile.preferredClass) && p.subject === state.profile.preferredSubject) opt.selected = true;
       else if (idx === 0 && !state.profile.preferredSubject) opt.selected = true;
       csSel.appendChild(opt);
@@ -776,8 +761,7 @@ function populateTopContextSelectors() {
 
     if (csSel.value) {
       const [c, s] = csSel.value.split("|||");
-      state.profile.preferredClass = c;
-      state.profile.preferredSubject = s;
+      state.profile.preferredClass = c; state.profile.preferredSubject = s;
     }
   }
   refreshAllBookDropdowns();
@@ -842,13 +826,8 @@ async function recordCoveredCos(bookId, unitLabel, cosList) {
   const key = `${bookId}|||${unitLabel}`;
   if (!state.coveredCosMap[key]) state.coveredCosMap[key] = new Set();
   cosList.forEach((c) => state.coveredCosMap[key].add(c));
-
   try {
-    await setDoc(
-      doc(db, "covered_cos", docId),
-      { bookId, unitLabel, cos: arrayUnion(...cosList), updatedAt: new Date().toISOString() },
-      { merge: true }
-    );
+    await setDoc(doc(db, "covered_cos", docId), { bookId, unitLabel, cos: arrayUnion(...cosList), updatedAt: new Date().toISOString() }, { merge: true });
   } catch (err) { console.warn("Covered COs sync:", err.message); }
 }
 
@@ -858,8 +837,7 @@ async function releaseCoveredCos(payload) {
     const bookId = mp?.meta?.bookId, unitLabel = mp?.unitLabel;
     const cos = mp?.selectedCos || mp?.plan?.mapped_cos || [];
     if (!bookId || !unitLabel || !cos.length) return;
-    const docId = makeCoveredCosDocId(bookId, unitLabel);
-    await setDoc(doc(db, "covered_cos", docId), { cos: arrayRemove(...cos) }, { merge: true }).catch(() => {});
+    await setDoc(doc(db, "covered_cos", makeCoveredCosDocId(bookId, unitLabel)), { cos: arrayRemove(...cos) }, { merge: true }).catch(() => {});
   };
   if (payload.isUnitPlan) {
     for (const mp of (payload.microPlans || [])) await freeFromMp(mp);
@@ -878,10 +856,7 @@ async function loadAllSharedCollections() {
 
   if (state.user) {
     try {
-      const [pending, coveredSnap] = await Promise.all([
-        fetchCollection("pending_approvals"),
-        getDocs(collection(db, "covered_cos"))
-      ]);
+      const [pending, coveredSnap] = await Promise.all([fetchCollection("pending_approvals"), getDocs(collection(db, "covered_cos"))]);
       state.pendingApprovals = pending;
       const map = {};
       coveredSnap.forEach((d) => {
@@ -999,7 +974,6 @@ async function submitForApprovalOrPublish({ targetCollection, kindLabel, title, 
 
 async function loadAdminCollections() {
   if (!db || !state.isAdmin) return;
-
   try {
     state.pendingApprovals = await fetchCollection("pending_approvals");
     renderApprovalList();
@@ -2069,16 +2043,12 @@ function populateBookDropdown(prefix) {
   const ctx = getActiveContext(), sel = $(`#${prefix}-book-select`), prev = sel.value;
   const matching = state.textbooks.filter((b) => {
     if (state.isAdmin) return matchesConcerned(b);
-    return String(b.classLevel) === String(ctx.classLevel) &&
-      (!ctx.subject || b.subject.toLowerCase().includes(ctx.subject.toLowerCase()) || ctx.subject.toLowerCase().includes(b.subject.toLowerCase()));
+    return String(b.classLevel) === String(ctx.classLevel) && (!ctx.subject || b.subject.toLowerCase().includes(ctx.subject.toLowerCase()) || ctx.subject.toLowerCase().includes(b.subject.toLowerCase()));
   });
   sel.innerHTML = `<option value="">-- Manual Topic --</option>`;
   matching.forEach((b) => {
-    const o = document.createElement("option");
-    o.value = b.id;
-    o.textContent = state.isAdmin
-      ? `${b.title} (C${b.classLevel} • ${b.subject} • ${b.units.length} Units)`
-      : `${b.title} (${b.units.length} Units)`;
+    const o = document.createElement("option"); o.value = b.id;
+    o.textContent = state.isAdmin ? `${b.title} (C${b.classLevel} • ${b.subject} • ${b.units.length} Units)` : `${b.title} (${b.units.length} Units)`;
     sel.appendChild(o);
   });
   if (matching.some((b) => b.id === prev)) sel.value = prev;
@@ -2292,353 +2262,144 @@ function init() {
   const savedTheme = localStorage.getItem(THEME_KEY) || "light";
   document.documentElement.setAttribute("data-theme", savedTheme);
   const ico = savedTheme === "dark" ? "☀️" : "🌙";
-  ["#landing-theme-btn", "#desk-theme-btn", "#mob-theme-btn"].forEach((s) => {
-    if ($(s)) $(s).textContent = ico;
-  });
-  ["#landing-theme-btn", "#desk-theme-btn", "#mob-theme-btn"].forEach((s) =>
-    $(s)?.addEventListener("click", toggleTheme)
-  );
+  ["#landing-theme-btn", "#desk-theme-btn", "#mob-theme-btn"].forEach((s) => { if ($(s)) $(s).textContent = ico; });
+  ["#landing-theme-btn", "#desk-theme-btn", "#mob-theme-btn"].forEach((s) => $(s)?.addEventListener("click", toggleTheme));
 
-  // Fullscreen Media Lightbox
-  $("#close-lightbox-btn").addEventListener("click", () => {
-    $("#lightbox-content").innerHTML = "";
-    $("#media-lightbox-modal").classList.add("hidden");
-  });
-  $("#media-lightbox-modal").addEventListener("click", (e) => {
-    if (e.target.id === "media-lightbox-modal") {
-      $("#lightbox-content").innerHTML = "";
-      $("#media-lightbox-modal").classList.add("hidden");
-    }
-  });
+  $("#close-lightbox-btn").addEventListener("click", () => { $("#lightbox-content").innerHTML = ""; $("#media-lightbox-modal").classList.add("hidden"); });
+  $("#media-lightbox-modal").addEventListener("click", (e) => { if (e.target.id === "media-lightbox-modal") { $("#lightbox-content").innerHTML = ""; $("#media-lightbox-modal").classList.add("hidden"); } });
 
-  // Home Page Role Tabs & Showcase
-  $$(".role-tab-btn").forEach((btn) =>
-    btn.addEventListener("click", () => setHomeRole(btn.dataset.role))
-  );
+  $$(".role-tab-btn").forEach((btn) => btn.addEventListener("click", () => setHomeRole(btn.dataset.role)));
   setHomeRole("teachers");
-  ["#home-filter-class", "#home-filter-medium", "#home-filter-subject"].forEach((s) =>
-    $(s).addEventListener("change", renderHomeShowcase)
-  );
-  $("#close-pub-prev-btn").addEventListener("click", () =>
-    $("#public-preview-modal").classList.add("hidden")
-  );
-  $("#public-preview-modal").addEventListener("click", (e) => {
-    if (e.target.id === "public-preview-modal") $("#public-preview-modal").classList.add("hidden");
-  });
-  $("#pub-prev-answers-btn").addEventListener("click", () => {
-    state.publicPreviewShowAnswers = !state.publicPreviewShowAnswers;
-    renderPublicPreviewBody();
-  });
+  ["#home-filter-class", "#home-filter-medium", "#home-filter-subject"].forEach((s) => $(s).addEventListener("change", renderHomeShowcase));
+  $("#close-pub-prev-btn").addEventListener("click", () => $("#public-preview-modal").classList.add("hidden"));
+  $("#public-preview-modal").addEventListener("click", (e) => { if (e.target.id === "public-preview-modal") $("#public-preview-modal").classList.add("hidden"); });
+  $("#pub-prev-answers-btn").addEventListener("click", () => { state.publicPreviewShowAnswers = !state.publicPreviewShowAnswers; renderPublicPreviewBody(); });
 
-  // Sign In Modal
   $("#open-signin-btn").addEventListener("click", openSigninModal);
-  $("#close-signin-btn").addEventListener("click", () =>
-    $("#signin-modal").classList.add("hidden")
-  );
-  $("#signin-modal").addEventListener("click", (e) => {
-    if (e.target.id === "signin-modal") $("#signin-modal").classList.add("hidden");
-  });
-  $("#si-toggle-pass-btn").addEventListener("click", () => {
-    const inp = $("#si-password");
-    const isPass = inp.type === "password";
-    inp.type = isPass ? "text" : "password";
-    $("#si-toggle-pass-btn").textContent = isPass ? "🙈" : "👁️";
-  });
+  $("#close-signin-btn").addEventListener("click", () => $("#signin-modal").classList.add("hidden"));
+  $("#signin-modal").addEventListener("click", (e) => { if (e.target.id === "signin-modal") $("#signin-modal").classList.add("hidden"); });
+  $("#si-toggle-pass-btn").addEventListener("click", () => { const inp = $("#si-password"), p = inp.type === "password"; inp.type = p ? "text" : "password"; $("#si-toggle-pass-btn").textContent = p ? "🙈" : "👁️"; });
   $("#signin-form").addEventListener("submit", handleSigninEmail);
   $("#si-create-email-btn").addEventListener("click", handleCreateEmailLogin);
   $("#si-google-btn").addEventListener("click", handleSigninGoogle);
 
-  // Profile Modal + Photo + Terms Agreement
   $("#desk-open-profile-btn").addEventListener("click", () => openProfileModal(false));
   $("#mob-open-profile-btn").addEventListener("click", () => openProfileModal(false));
-  $("#close-profile-btn").addEventListener("click", () =>
-    $("#profile-modal").classList.add("hidden")
-  );
+  $("#close-profile-btn").addEventListener("click", () => $("#profile-modal").classList.add("hidden"));
   $("#pf-signout-btn").addEventListener("click", () => auth && signOut(auth));
   $("#pf-add-pair-btn").addEventListener("click", () => addProfilePairRow("7", ""));
-  $("#pf-agree-terms").addEventListener("change", () => {
-    $("#pf-submit-btn").disabled = !$("#pf-agree-terms").checked;
-  });
-  $("#pf-name").addEventListener("input", () => {
-    if (!state.draftPhotoUrl) {
-      $("#pf-avatar-fallback").textContent = ($("#pf-name").value.trim()[0] || "T").toUpperCase();
-    }
-  });
+  $("#pf-agree-terms").addEventListener("change", () => { $("#pf-submit-btn").disabled = !$("#pf-agree-terms").checked; });
+  $("#pf-name").addEventListener("input", () => { if (!state.draftPhotoUrl) $("#pf-avatar-fallback").textContent = ($("#pf-name").value.trim()[0] || "T").toUpperCase(); });
   $("#pf-camera-btn").addEventListener("click", () => $("#pf-camera-input").click());
   $("#pf-files-btn").addEventListener("click", () => $("#pf-files-input").click());
-  $("#pf-link-toggle-btn").addEventListener("click", () =>
-    $("#pf-link-row").classList.toggle("hidden")
-  );
-  $("#pf-remove-photo-btn").addEventListener("click", () =>
-    updateAvatarPreview("", $("#pf-name").value)
-  );
-  ["#pf-camera-input", "#pf-files-input"].forEach((sel) => {
-    $(sel).addEventListener("change", async (e) => {
-      const f = e.target.files?.[0];
-      if (!f) return;
-      try {
-        updateAvatarPreview(await compressAvatarFile(f), $("#pf-name").value);
-      } catch (err) {
-        showToast(err.message);
-      }
-    });
-  });
-  $("#pf-apply-link-btn").addEventListener("click", () => {
-    const url = $("#pf-photo-link").value.trim();
-    if (!/^https?:\/\/.+/i.test(url)) {
-      showToast("Enter valid image URL.");
-      return;
-    }
-    updateAvatarPreview(url, $("#pf-name").value);
-    $("#pf-link-row").classList.add("hidden");
-  });
+  $("#pf-link-toggle-btn").addEventListener("click", () => $("#pf-link-row").classList.toggle("hidden"));
+  $("#pf-remove-photo-btn").addEventListener("click", () => updateAvatarPreview("", $("#pf-name").value));
+  ["#pf-camera-input", "#pf-files-input"].forEach((sel) => $(sel).addEventListener("change", async (e) => { const f = e.target.files?.[0]; if (f) try { updateAvatarPreview(await compressAvatarFile(f), $("#pf-name").value); } catch (err) { showToast(err.message); } }));
+  $("#pf-apply-link-btn").addEventListener("click", () => { const url = $("#pf-photo-link").value.trim(); if (!/^https?:\/\/.+/i.test(url)) { showToast("Enter valid image URL."); return; } updateAvatarPreview(url, $("#pf-name").value); $("#pf-link-row").classList.add("hidden"); });
   $("#profile-form").addEventListener("submit", handleProfileSubmit);
 
-  // Follow, Sign Out & Tab Navigation
-  ["#landing-follow-btn", "#desk-follow-btn", "#mob-follow-btn"].forEach((s) =>
-    $(s).addEventListener("click", handleToggleFollow)
-  );
-  ["#desk-signout-btn", "#mob-signout-btn"].forEach((s) =>
-    $(s).addEventListener("click", () => auth && signOut(auth))
-  );
-  $$(".nav-item, .mob-nav-btn").forEach((b) =>
-    b.addEventListener("click", () => switchTab(b.dataset.tab))
-  );
+  ["#landing-follow-btn", "#desk-follow-btn", "#mob-follow-btn"].forEach((s) => $(s).addEventListener("click", handleToggleFollow));
+  ["#desk-signout-btn", "#mob-signout-btn"].forEach((s) => $(s).addEventListener("click", () => auth && signOut(auth)));
+  $$(".nav-item, .mob-nav-btn").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
 
-  // Top-Left Context Bar (Teachers + Admin All Classes/Subjects/Mediums)
-  $("#ctx-medium-select").addEventListener("change", () => {
-    if (!state.isAdmin) state.profile.preferredMedium = $("#ctx-medium-select").value;
-    renderAllLists();
-    populateMicroPlanCos();
-  });
-  $("#ctx-class-subject-select").addEventListener("change", () => {
-    const [c, s] = $("#ctx-class-subject-select").value.split("|||");
-    state.profile.preferredClass = c;
-    state.profile.preferredSubject = s;
-    renderAllLists();
-    populateMicroPlanCos();
-  });
-  $("#ctx-admin-class").addEventListener("change", () => {
-    renderAllLists();
-    populateMicroPlanCos();
-  });
-  $("#ctx-admin-subject").addEventListener("input", () => {
-    renderAllLists();
-    populateMicroPlanCos();
-  });
+  $("#ctx-medium-select").addEventListener("change", () => { if (!state.isAdmin) state.profile.preferredMedium = $("#ctx-medium-select").value; renderAllLists(); populateMicroPlanCos(); });
+  $("#ctx-class-subject-select").addEventListener("change", () => { const [c, s] = $("#ctx-class-subject-select").value.split("|||"); state.profile.preferredClass = c; state.profile.preferredSubject = s; renderAllLists(); populateMicroPlanCos(); });
+  $("#ctx-admin-class").addEventListener("change", () => { renderAllLists(); populateMicroPlanCos(); });
+  $("#ctx-admin-subject").addEventListener("input", () => { renderAllLists(); populateMicroPlanCos(); });
 
-  // Admin Device Preview Switcher
   $$(".preview-mode-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const mode = btn.dataset.preview;
-      $$(".preview-mode-btn").forEach((b) => b.classList.toggle("active", b === btn));
-      const main = $("#workspace-main");
-      main.classList.remove("preview-tablet", "preview-mobile");
-      if (mode === "tablet") main.classList.add("preview-tablet");
-      if (mode === "mobile") main.classList.add("preview-mobile");
+      const mode = btn.dataset.preview; $$(".preview-mode-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      const main = $("#workspace-main"); main.classList.remove("preview-tablet", "preview-mobile");
+      if (mode === "tablet") main.classList.add("preview-tablet"); if (mode === "mobile") main.classList.add("preview-mobile");
     });
   });
 
-  // Micro & Unit Plan
   $("#mp-book-select").addEventListener("change", populateMicroPlanUnits);
   $("#mp-unit-select").addEventListener("change", populateMicroPlanCos);
   $("#lesson-form").addEventListener("submit", handleMicroPlanSubmit);
   $("#save-unit-plan-btn").addEventListener("click", handleCombineAndSaveUnitPlan);
   $("#unit-plan-print-btn").addEventListener("click", () => {
     if (!state.currentUnitPlan) return;
-    printPublicOrShowcaseItemA4({
-      kind: "lesson",
-      kindLabel: "Combined Unit Plan",
-      title: state.currentUnitPlan.title,
-      meta: state.currentUnitPlan.meta,
-      unitLabel: state.currentUnitPlan.unitLabel || "",
-      raw: state.currentUnitPlan
-    });
+    printPublicOrShowcaseItemA4({ kind: "lesson", kindLabel: "Combined Unit Plan", title: state.currentUnitPlan.title, meta: state.currentUnitPlan.meta, unitLabel: state.currentUnitPlan.unitLabel || "", raw: state.currentUnitPlan });
   });
-  $("#unit-plan-copy-btn").addEventListener("click", () =>
-    state.currentUnitPlan &&
-    copyText($("#unit-plan-body").innerText).then(() => showToast("Unit Plan copied!"))
-  );
-  $("#unit-plan-wa-btn").addEventListener("click", () =>
-    state.currentUnitPlan && shareWhatsApp($("#unit-plan-body").innerText)
-  );
-  $("#unit-plan-save-btn").addEventListener("click", () =>
-    state.currentUnitPlan &&
-    saveToPersonalLibrary("lesson", state.currentUnitPlan.title, state.currentUnitPlan)
-  );
+  $("#unit-plan-copy-btn").addEventListener("click", () => state.currentUnitPlan && copyText($("#unit-plan-body").innerText).then(() => showToast("Unit Plan copied!")));
+  $("#unit-plan-wa-btn").addEventListener("click", () => state.currentUnitPlan && shareWhatsApp($("#unit-plan-body").innerText));
+  $("#unit-plan-save-btn").addEventListener("click", () => state.currentUnitPlan && saveToPersonalLibrary("lesson", state.currentUnitPlan.title, state.currentUnitPlan));
   $("#unit-plan-publish-btn").addEventListener("click", async () => {
     if (!state.currentUnitPlan) return;
-    await submitForApprovalOrPublish({
-      targetCollection: "shared_lessons",
-      kindLabel: "Unit Plan",
-      title: state.currentUnitPlan.title,
-      payload: state.currentUnitPlan,
-      reason: "New Share"
-    });
+    await submitForApprovalOrPublish({ targetCollection: "shared_lessons", kindLabel: "Unit Plan", title: state.currentUnitPlan.title, payload: state.currentUnitPlan, reason: "New Share" });
   });
   $("#shared-lessons-search").addEventListener("input", renderSharedLessons);
 
-  // Textbooks (Unit-Wise Default + Note Suggestions)
   const syncTbUploadUI = () => {
     const isPdf = $("#tb-source-type").value === "pdf";
-    $("#tb-pdf-file-wrap").classList.toggle("hidden", !isPdf);
-    $("#tb-pdf-options-wrap").classList.toggle("hidden", !isPdf);
-    $("#tb-images-group").classList.toggle("hidden", isPdf);
+    $("#tb-pdf-file-wrap").classList.toggle("hidden", !isPdf); $("#tb-pdf-options-wrap").classList.toggle("hidden", !isPdf); $("#tb-images-group").classList.toggle("hidden", isPdf);
   };
   const syncTbPdfModeUI = () => {
     const isUnit = $("#tb-pdf-mode").value === "unit";
-    $("#tb-unit-group").classList.toggle("hidden", !isUnit);
-    $("#tb-range-group").classList.toggle("hidden", isUnit);
+    $("#tb-unit-group").classList.toggle("hidden", !isUnit); $("#tb-range-group").classList.toggle("hidden", isUnit);
   };
   $("#tb-source-type").addEventListener("change", syncTbUploadUI);
   $("#tb-pdf-mode").addEventListener("change", syncTbPdfModeUI);
-  syncTbUploadUI();
-  syncTbPdfModeUI();
+  syncTbUploadUI(); syncTbPdfModeUI();
 
   $$(".tb-note-chip").forEach((chip) => {
     chip.addEventListener("click", () => {
-      const baseNote = (chip.dataset.note || "")
-        .replace(/from this unit\.?$/i, "")
-        .replace(/\.$/, "")
-        .trim();
-      const unitVal = $("#tb-pdf-unit-query").value.trim();
-      const fullNote = `${baseNote} ${unitVal ? `from the concerned unit (${unitVal}).` : "from the concerned unit."}`;
-      const area = $("#tb-notes");
-      area.value = area.value.trim() ? `${area.value.trim()}\n${fullNote}` : fullNote;
-      chip.classList.add("active");
+      const baseNote = (chip.dataset.note || "").replace(/from this unit\.?$/i, "").replace(/\.$/, "").trim(), unitVal = $("#tb-pdf-unit-query").value.trim();
+      const fullNote = `${baseNote} ${unitVal ? `from the concerned unit (${unitVal}).` : "from the concerned unit."}`, area = $("#tb-notes");
+      area.value = area.value.trim() ? `${area.value.trim()}\n${fullNote}` : fullNote; chip.classList.add("active");
     });
   });
 
   $("#tb-form").addEventListener("submit", handleTextbookSubmit);
   $("#tb-search").addEventListener("input", renderTextbooksList);
-  $("#tb-download-btn").addEventListener("click", () =>
-    state.selectedTextbook && downloadTextbookSummary(state.selectedTextbook)
-  );
-  $("#tb-save-btn").addEventListener("click", () =>
-    state.selectedTextbook &&
-    saveToPersonalLibrary("textbook", state.selectedTextbook.title, state.selectedTextbook)
-  );
-  $("#tb-use-lesson-btn").addEventListener("click", () => {
-    if (state.selectedTextbook) {
-      $("#mp-book-select").value = state.selectedTextbook.id;
-      populateMicroPlanUnits();
-      switchTab("lesson");
-    }
-  });
-  $("#tb-use-activity-btn").addEventListener("click", () => {
-    if (state.selectedTextbook) {
-      $("#act-book-select").value = state.selectedTextbook.id;
-      renderUnitAndCoPicker("act", state.selectedTextbook.id);
-      switchTab("activity");
-    }
-  });
-  $("#tb-use-exam-btn").addEventListener("click", () => {
-    if (state.selectedTextbook) {
-      $("#exam-book-select").value = state.selectedTextbook.id;
-      renderUnitAndCoPicker("exam", state.selectedTextbook.id);
-      switchTab("exam");
-    }
-  });
+  $("#tb-download-btn").addEventListener("click", () => state.selectedTextbook && downloadTextbookSummary(state.selectedTextbook));
+  $("#tb-save-btn").addEventListener("click", () => state.selectedTextbook && saveToPersonalLibrary("textbook", state.selectedTextbook.title, state.selectedTextbook));
+  $("#tb-use-lesson-btn").addEventListener("click", () => { if (state.selectedTextbook) { $("#mp-book-select").value = state.selectedTextbook.id; populateMicroPlanUnits(); switchTab("lesson"); } });
+  $("#tb-use-activity-btn").addEventListener("click", () => { if (state.selectedTextbook) { $("#act-book-select").value = state.selectedTextbook.id; renderUnitAndCoPicker("act", state.selectedTextbook.id); switchTab("activity"); } });
+  $("#tb-use-exam-btn").addEventListener("click", () => { if (state.selectedTextbook) { $("#exam-book-select").value = state.selectedTextbook.id; renderUnitAndCoPicker("exam", state.selectedTextbook.id); switchTab("exam"); } });
 
-  ["act", "exam"].forEach((p) =>
-    $(`#${p}-book-select`).addEventListener("change", (e) =>
-      renderUnitAndCoPicker(p, e.target.value)
-    )
-  );
+  ["act", "exam"].forEach((p) => $(`#${p}-book-select`).addEventListener("change", (e) => renderUnitAndCoPicker(p, e.target.value)));
 
-  // Activity / Worksheet
   $("#act-form").addEventListener("submit", handleActivitySubmit);
   $("#act-print-btn").addEventListener("click", () => {
     if (!state.currentActivity) return;
-    printPublicOrShowcaseItemA4({
-      kind: "activity",
-      kindLabel: state.currentActivity.meta.type,
-      title: state.currentActivity.activity.title,
-      meta: state.currentActivity.meta,
-      unitLabel: state.currentActivity.unitLabel || "",
-      raw: state.currentActivity
-    });
+    printPublicOrShowcaseItemA4({ kind: "activity", kindLabel: state.currentActivity.meta.type, title: state.currentActivity.activity.title, meta: state.currentActivity.meta, unitLabel: state.currentActivity.unitLabel || "", raw: state.currentActivity });
   });
-  $("#act-copy-btn").addEventListener("click", () =>
-    state.currentActivity &&
-    copyText($("#act-preview-container").innerText).then(() => showToast("Copied!"))
-  );
-  $("#act-wa-btn").addEventListener("click", () =>
-    state.currentActivity && shareWhatsApp($("#act-preview-container").innerText)
-  );
-  $("#act-save-btn").addEventListener("click", () =>
-    state.currentActivity &&
-    saveToPersonalLibrary("activity", state.currentActivity.activity.title, state.currentActivity)
-  );
+  $("#act-copy-btn").addEventListener("click", () => state.currentActivity && copyText($("#act-preview-container").innerText).then(() => showToast("Copied!")));
+  $("#act-wa-btn").addEventListener("click", () => state.currentActivity && shareWhatsApp($("#act-preview-container").innerText));
+  $("#act-save-btn").addEventListener("click", () => state.currentActivity && saveToPersonalLibrary("activity", state.currentActivity.activity.title, state.currentActivity));
   $("#act-publish-btn").addEventListener("click", async () => {
     if (!state.currentActivity) return;
-    await submitForApprovalOrPublish({
-      targetCollection: "shared_activities",
-      kindLabel: state.currentActivity.meta.type,
-      title: state.currentActivity.activity.title,
-      payload: state.currentActivity,
-      reason: "New Share"
-    });
+    await submitForApprovalOrPublish({ targetCollection: "shared_activities", kindLabel: state.currentActivity.meta.type, title: state.currentActivity.activity.title, payload: state.currentActivity, reason: "New Share" });
   });
   $("#shared-act-search").addEventListener("input", renderSharedActivities);
   $("#shared-act-type").addEventListener("change", renderSharedActivities);
 
-  // Exam & Quiz
-  $("#exam-mode").addEventListener("change", () => {
-    const isQ = $("#exam-mode").value === "quiz";
-    $("#exam-quiz-fields").classList.toggle("hidden", !isQ);
-    $("#exam-paper-fields").classList.toggle("hidden", isQ);
-  });
+  $("#exam-mode").addEventListener("change", () => { const isQ = $("#exam-mode").value === "quiz"; $("#exam-quiz-fields").classList.toggle("hidden", !isQ); $("#exam-paper-fields").classList.toggle("hidden", isQ); });
   $("#exam-form").addEventListener("submit", handleExamSubmit);
-  $("#exam-toggle-answers-btn").addEventListener("click", () => {
-    state.showAllExamAnswers = !state.showAllExamAnswers;
-    if (state.currentExam) renderExamOutput(state.currentExam, false);
-  });
+  $("#exam-toggle-answers-btn").addEventListener("click", () => { state.showAllExamAnswers = !state.showAllExamAnswers; if (state.currentExam) renderExamOutput(state.currentExam, false); });
   $("#exam-export-csv-btn").addEventListener("click", exportQuizCsv);
   $("#exam-copy-tsv-btn").addEventListener("click", copyQuizTsv);
   $("#exam-print-btn").addEventListener("click", () => {
     if (!state.currentExam) return;
     const isQ = state.currentExam.mode === "quiz";
-    printPublicOrShowcaseItemA4({
-      kind: "exam",
-      kindLabel: isQ ? "MCQ Quiz" : "Question Paper",
-      title: isQ
-        ? `${state.currentExam.meta.subject} — ${state.currentExam.meta.topic}`
-        : state.currentExam.paper.exam_title,
-      meta: state.currentExam.meta,
-      unitLabel: state.currentExam.unitLabel || "",
-      raw: state.currentExam
-    });
+    printPublicOrShowcaseItemA4({ kind: "exam", kindLabel: isQ ? "MCQ Quiz" : "Question Paper", title: isQ ? `${state.currentExam.meta.subject} — ${state.currentExam.meta.topic}` : state.currentExam.paper.exam_title, meta: state.currentExam.meta, unitLabel: state.currentExam.unitLabel || "", raw: state.currentExam });
   });
-  $("#exam-wa-btn").addEventListener("click", () =>
-    state.currentExam && shareWhatsApp($("#exam-output-container").innerText)
-  );
+  $("#exam-wa-btn").addEventListener("click", () => state.currentExam && shareWhatsApp($("#exam-output-container").innerText));
   $("#exam-save-btn").addEventListener("click", () => {
     if (!state.currentExam) return;
-    const t =
-      state.currentExam.mode === "quiz"
-        ? `${state.currentExam.meta.subject} — ${state.currentExam.meta.topic}`
-        : state.currentExam.paper.exam_title;
+    const t = state.currentExam.mode === "quiz" ? `${state.currentExam.meta.subject} — ${state.currentExam.meta.topic}` : state.currentExam.paper.exam_title;
     saveToPersonalLibrary("exam", t, state.currentExam);
   });
   $("#exam-publish-btn").addEventListener("click", async () => {
     if (!state.currentExam) return;
-    const t =
-      state.currentExam.mode === "quiz"
-        ? `${state.currentExam.meta.subject} — ${state.currentExam.meta.topic}`
-        : state.currentExam.paper.exam_title;
-    await submitForApprovalOrPublish({
-      targetCollection: "shared_exams",
-      kindLabel: state.currentExam.mode === "quiz" ? "MCQ Quiz" : "Exam Paper",
-      title: t,
-      payload: state.currentExam,
-      reason: "New Share"
-    });
+    const t = state.currentExam.mode === "quiz" ? `${state.currentExam.meta.subject} — ${state.currentExam.meta.topic}` : state.currentExam.paper.exam_title;
+    await submitForApprovalOrPublish({ targetCollection: "shared_exams", kindLabel: state.currentExam.mode === "quiz" ? "MCQ Quiz" : "Exam Paper", title: t, payload: state.currentExam, reason: "New Share" });
   });
   $("#shared-exam-search").addEventListener("input", renderSharedExams);
   $("#shared-exam-mode").addEventListener("change", renderSharedExams);
-
-  // Saved, Approval & Manage Users Filters
   $("#saved-search").addEventListener("input", renderSavedList);
   $("#saved-filter").addEventListener("change", renderSavedList);
   $("#approval-search").addEventListener("input", renderApprovalList);
@@ -2646,12 +2407,6 @@ function init() {
   $("#users-filter").addEventListener("change", renderUsersList);
 
   initFirebase();
-}
-
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", init);
-} else {
-  init();
 }
 
 if (document.readyState === "loading") {
