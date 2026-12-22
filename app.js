@@ -1990,25 +1990,66 @@ function renderCombinedUnitPlan(unitPlan, isShared) {
 }
 
 function renderSharedLessons() {
-  const list = $("#shared-lessons-list"); if (!list) return;
+  const list = $("#shared-lessons-list");
+  if (!list) return;
+
   const q = ($("#shared-lessons-search")?.value || "").trim().toLowerCase();
-  const filtered = state.sharedLessons.filter((l) => matchesConcerned(l.meta) && (!q || `${l.title || l.plan?.title} ${l.authorName}`.toLowerCase().includes(q)));
-  list.innerHTML = filtered.length ? "" : `<p class="muted">No shared Micro/Unit Plans match your Class & Subject.</p>`;
+  const filtered = state.sharedLessons.filter(
+    (l) =>
+      matchesConcerned(l.meta) &&
+      (!q || `${l.title || l.plan?.title || ""} ${l.unitLabel || ""} ${l.authorName || ""}`.toLowerCase().includes(q))
+  );
+
+  list.innerHTML = filtered.length
+    ? ""
+    : `<p class="muted">No shared Micro/Unit Plans match your Class &amp; Subject.</p>`;
+
   filtered.forEach((item) => {
-    const title = item.isUnitPlan ? item.title : `${item.meta.dayLabel || "Lesson"}: ${item.plan?.title || ""}`, docId = item._docId || item.id;
-    const el = document.createElement("div"); el.className = "library-item";
+    const title = item.isUnitPlan ? item.title : `${item.meta?.dayLabel || "Lesson"}: ${item.plan?.title || ""}`;
+    const docId = item._docId || item.id;
+    const el = document.createElement("div");
+    el.className = "library-item";
+
     el.innerHTML = `
-      <div><span class="${item.isUnitPlan ? "tangerine-badge" : "green-badge"}">${item.isUnitPlan ? "Unit Plan" : "Micro Plan"}</span>
-      <strong style="margin-left:6px">${escapeHtml(title)}</strong><div class="muted mt-sm">Class ${escapeHtml(item.meta.classLevel)} • ${escapeHtml(item.meta.subject)} • By ${escapeHtml(item.authorName)}</div></div>
-      <div class="library-item-actions"><button type="button" class="btn btn-primary btn-sm open-btn">Open</button>
-      <button type="button" class="btn btn-outline btn-sm print-shared-btn" title="Print A4 Portrait">🖨️ Print</button>
-      ${state.isAdmin ? `<button type="button" class="btn btn-danger btn-sm admin-del-btn" title="Delete">🗑️</button>` : ""}</div>`;
+      <div>
+        <span class="${item.isUnitPlan ? "tangerine-badge" : "green-badge"}">${item.isUnitPlan ? "Unit Plan" : "Micro Plan"}</span>
+        ${item.isPublic ? `<span class="green-badge" style="margin-left:4px">🌐 Public</span>` : ""}
+        <strong style="margin-left:6px">${escapeHtml(title)}</strong>
+        <div class="muted mt-sm">
+          Class ${escapeHtml(item.meta?.classLevel || "?")} • ${escapeHtml(item.meta?.subject || "")} • By ${escapeHtml(item.authorName || "Teacher")}
+        </div>
+      </div>
+      <div class="library-item-actions">
+        <button type="button" class="btn btn-primary btn-sm open-btn">Open</button>
+        <button type="button" class="btn btn-outline btn-sm print-shared-btn" title="Print A4 Portrait">🖨️ Print</button>
+        ${state.isAdmin ? `<button type="button" class="btn btn-danger btn-sm admin-del-btn" title="Delete">🗑️</button>` : ""}
+      </div>`;
+
     el.querySelector(".open-btn").addEventListener("click", () => {
-      if (item.isUnitPlan) renderCombinedUnitPlan(item, true);
-      else { state.mpUnitPlans = [{ ...item, wasSubmittedOrShared: true }]; renderMicroPlansWorkspace(); }
+      if (item.isUnitPlan) {
+        renderCombinedUnitPlan(item, true);
+      } else {
+        state.mpUnitPlans = [{ ...item, wasSubmittedOrShared: true }];
+        renderMicroPlansWorkspace();
+      }
     });
-    el.querySelector(".print-shared-btn").addEventListener("click", () => printPublicOrShowcaseItemA4({ kind: "lesson", kindLabel: item.isUnitPlan ? "Combined Unit Plan" : "Micro Lesson Plan", title, meta: item.meta, unitLabel: item.unitLabel || "", raw: item }));
-    const d = el.querySelector(".admin-del-btn"); if (d) d.addEventListener("click", () => adminDeleteSharedItem("shared_lessons", docId));
+
+    el.querySelector(".print-shared-btn").addEventListener("click", () =>
+      printPublicOrShowcaseItemA4({
+        kind: "lesson",
+        kindLabel: item.isUnitPlan ? "Combined Unit Plan" : "Micro Lesson Plan",
+        title,
+        meta: item.meta || {},
+        unitLabel: item.unitLabel || "",
+        raw: item
+      })
+    );
+
+    const delBtn = el.querySelector(".admin-del-btn");
+    if (delBtn) {
+      delBtn.addEventListener("click", () => adminDeleteSharedItem("shared_lessons", docId));
+    }
+
     list.appendChild(el);
   });
 }
