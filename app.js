@@ -2189,7 +2189,9 @@ function sanitizeConfirmedUnits(units = []) {
     unit_number: String(u.unit_number || "").trim(),
     unit_title: String(u.unit_title || "").trim(),
     from_page: Number(u.from_page) || 1,
-    to_page: Number(u.to_page) || Number(u.from_page) || 1
+    to_page: Number(u.to_page) || Number(u.from_page) || 1,
+    ...(u.book_from_page ? { book_from_page: Number(u.book_from_page) } : {}),
+    ...(u.book_to_page ? { book_to_page: Number(u.book_to_page) } : {})
   }));
 }
 
@@ -2283,16 +2285,143 @@ async function renderPdfPagesToImages(pdf, startPage, endPage, statusEl) {
   return parts;
 }
 
+function extractPageNumberCandidates(tcItems, pageHeight) {
+  const nonEmpty = (tcItems || []).filter((it) => String(it.str || "").trim().length > 0);
+  if (!nonEmpty.length) return [];
+
+  const candidates = new Set();
+  const lastIdx = nonEmpty.length - 1;
+
+  nonEmpty.forEach((it, idx) => {
+    const raw = String(it.str || "").trim();
+    const y = Array.isArray(it.transform) ? Number(it.transform[5]) : null;
+    const isMargin = pageHeight && y !== null && (y > pageHeight * 0.84 || y < pageHeight * 0.16);
+    const isEdgeItem = idx <= 2 || idx >= lastIdx - 2;
+    if (!isMargin && !isEdgeItem) return;
+
+    if (/\b(class|std|unit|chapter|part|term|lesson|fig|table)\b\s*[:.\-–]?\s*\d+\s*$/i.test(raw)) return;
+
+    const exact = raw.match(/^[-–—|•[\]()]*\s*(\d{1,3})\s*[-–—|•[\]()]*$/);
+    if (exact) {
+      const n = Number(exact[1]);
+      if (n >= 1 && n <= 999) candidates.add(n);
+      return;
+    }
+
+    if (isMargin && raw.length <= 45) {
+      const edgeNum = raw.match(/^(\d{1,3})\s+\D/) || raw.match(/\D\s+(\d{1,3})$/);
+      if (edgeNum) {
+        const n = Number(edgeNum[1]);
+        if (n >= 1 && n <= 999) candidates.add(n);
+      }
+    }
+  });
+
+  return Array.from(candidates);
+}
+
+async function buildPdfPrintedPageMap(pdf, pagesMeta, numPages) {
+  const offsetVotes = new Map();
+  const addVote = (offset, weight = 1) => {
+    offsetVotes.set(offset, (offsetVotes.get(offset) || 0) + weight);
+  };
+
+  pagesMeta.forEach((pm) => {
+    if (pm.page <= 2 || pm.candidates.length === 0 || pm.candidates.length > 4) return;
+    pm.candidates.forEach((n) => addVote(n - pm.page, pm.candidates.length === 1 ? 2 : 1));
+  });
+
+  const pageLabels = await pdf.getPageLabels().catch(() => null);
+  const hasCustomLabels = Array.isArray(pageLabels) && pageLabels.some((lbl, idx) => {
+    const n = Number(String(lbl || "").trim());
+    return Number.isInteger(n) && n >= 1 && n !== idx + 1;
+  });
+  if (hasCustomLabels) {
+    pageLabels.forEach((lbl, idx) => {
+      const p = idx + 1;
+      const n = Number(String(lbl || "").trim());
+      if (Number.isInteger(n) && n >= 1 && n <= 999) addVote(n - p, 2);
+    });
+  }
+
+  let bestOffset = null;
+  let bestVotes = 0;
+  offsetVotes.forEach((votes, offset) => {
+    if (votes > bestVotes) {
+      bestVotes = votes;
+      bestOffset = offset;
+    }
+  });
+  if (bestVotes < 2) bestOffset = null;
+
+  const printedToPdf = new Map();
+  const pdfToPrinted = new Map();
+
+  if (bestOffset !== null) {
+    pagesMeta.forEach((pm) => {
+      const matched = pm.candidates.find((n) => Math.abs((n - pm.page) - bestOffset) <= 2);
+      if (matched !== undefined) {
+        printedToPdf.set(matched, pm.page);
+        pdfToPrinted.set(pm.page, matched);
+      }
+    });
+
+    if (Array.isArray(pageLabels)) {
+      pageLabels.forEach((lbl, idx) => {
+        const p = idx + 1;
+        const n = Number(String(lbl || "").trim());
+        if (Number.isInteger(n) && Math.abs((n - p) - bestOffset) <= 2 && !pdfToPrinted.has(p)) {
+          printedToPdf.set(n, p);
+          pdfToPrinted.set(p, n);
+        }
+      });
+    }
+  }
+
+  const printedNums = Array.from(printedToPdf.keys()).sort((a, b) => a - b);
+  return {
+    offset: bestOffset,
+    printedToPdf,
+    pdfToPrinted,
+    minPrinted: printedNums[0] ?? null,
+    maxPrinted: printedNums[printedNums.length - 1] ?? null,
+    numPages
+  };
+}
+
+function resolvePdfPageFromPrinted(printedNum, pageMapInfo, fallbackPdfPage, numPages) {
+  const n = Number(printedNum);
+  if (Number.isInteger(n) && n >= 1 && pageMapInfo) {
+    if (pageMapInfo.printedToPdf.has(n)) return pageMapInfo.printedToPdf.get(n);
+    if (pageMapInfo.printedToPdf.has(n + 1)) return Math.max(1, pageMapInfo.printedToPdf.get(n + 1) - 1);
+    if (pageMapInfo.printedToPdf.has(n - 1)) return Math.min(numPages, pageMapInfo.printedToPdf.get(n - 1) + 1);
+    if (pageMapInfo.offset !== null) {
+      const mapped = n - pageMapInfo.offset;
+      if (mapped >= 1 && mapped <= numPages) return mapped;
+    }
+  }
+  return Math.max(1, Math.min(numPages, Number(fallbackPdfPage) || 1));
+}
+
 const TEXTBOOK_TOC_SCHEMA = {
   type: "OBJECT",
   properties: {
     detected_title: { type: "STRING" },
+    sample_pdf_page: { type: "INTEGER" },
+    sample_printed_page: { type: "INTEGER" },
     units: {
       type: "ARRAY",
       items: {
         type: "OBJECT",
-        properties: { unit_number: { type: "STRING" }, unit_title: { type: "STRING" }, from_page: { type: "INTEGER" }, to_page: { type: "INTEGER" } },
-        required: ["unit_number", "unit_title", "from_page", "to_page"]
+        properties: {
+          unit_number: { type: "STRING" },
+          unit_title: { type: "STRING" },
+          book_from_page: { type: "INTEGER" },
+          book_to_page: { type: "INTEGER" },
+          from_page: { type: "INTEGER" },
+          to_page: { type: "INTEGER" }
+        },
+        required: ["unit_number", "unit_title", "book_from_page", "book_to_page", "from_page", "to_page"]
       }
     }
   },
@@ -2366,25 +2495,36 @@ async function handlePdfFileSelected(file) {
     const metaInfo = await pdf.getMetadata().catch(() => null);
     const metaTitle = (metaInfo?.info?.Title || "").trim();
 
-    const pagesText = []; let totalChars = 0;
-    const maxRead = Math.min(pdf.numPages, 160);
+    const pagesText = [];
+    const pagesMeta = [];
+    let totalChars = 0;
+    const maxRead = Math.min(pdf.numPages, 250);
     for (let p = 1; p <= maxRead; p++) {
       $("#tb-please-wait-text").textContent = `Reading PDF page ${p} of ${pdf.numPages}...`;
-      const tc = await (await pdf.getPage(p)).getTextContent();
+      const page = await pdf.getPage(p);
+      const vp = page.getViewport({ scale: 1 });
+      const tc = await page.getTextContent();
       const str = tc.items.map((it) => it.str).join(" ");
       if (p <= 15) totalChars += str.replace(/\s+/g, "").length;
       pagesText.push({ page: p, text: str });
+      pagesMeta.push({ page: p, candidates: extractPageNumberCandidates(tc.items, vp.height) });
     }
 
     const isScanned = totalChars < 300;
+    const pageMapInfo = await buildPdfPrintedPageMap(pdf, pagesMeta, pdf.numPages);
+
     state.tbLoadedPdf = {
-      file, pdf, numPages: pdf.numPages, pagesText, isScanned, metaTitle,
+      file, pdf, numPages: pdf.numPages, pagesText, pageMapInfo, isScanned, metaTitle,
       pdfHash, pdfFileName: file.name, pdfFileSize: file.size,
       existingDoc: existing
     };
 
+    const bookRangeHint = pageMapInfo.minPrinted !== null
+      ? ` • Book pages ${pageMapInfo.minPrinted}–${pageMapInfo.maxPrinted}`
+      : "";
     upBox.classList.remove("hidden");
-    upBox.textContent = `✅ Successful Uploading: ${file.name} (${pdf.numPages} PDF pages${isScanned ? " • Scanned/Vision mode" : ""})`;
+    upBox.textContent = `✅ Successful Uploading: ${file.name} (${pdf.numPages} PDF pages${bookRangeHint}${isScanned ? " • Scanned/Vision mode" : ""})`;
+
     if (!existing) {
       await detectTitleAndUnitsFromPdf();
     } else {
@@ -2397,29 +2537,13 @@ async function handlePdfFileSelected(file) {
   }
 }
 
-function refinePdfPageNumbersFromBody(pagesText, units, numPages) {
-  const foundStarts = units.map((u) => {
-    const titleWords = u.unit_title.toLowerCase().replace(/[^a-z0-9\u0D00-\u0D7F\s]/gi, " ").trim();
-    if (titleWords.length < 4) return u.from_page;
-    const hit = pagesText.find((pt, idx) => idx >= 4 && pt.text.toLowerCase().replace(/\s+/g, " ").includes(titleWords));
-    return hit ? hit.page : u.from_page;
-  });
-
-  return units.map((u, i) => {
-    const fromP = Math.max(1, Math.min(numPages, foundStarts[i] || u.from_page));
-    const nextStart = i + 1 < foundStarts.length ? foundStarts[i + 1] : null;
-    const toP = nextStart && nextStart > fromP ? nextStart - 1 : Math.max(fromP, Math.min(numPages, u.to_page));
-    return { ...u, from_page: fromP, to_page: toP };
-  });
-}
-
 async function detectTitleAndUnitsFromPdf() {
   if (!state.tbLoadedPdf) return;
-  const { pdf, numPages, pagesText, isScanned, metaTitle, file, existingDoc } = state.tbLoadedPdf;
+  const { pdf, numPages, pagesText, pageMapInfo, isScanned, metaTitle, file, existingDoc } = state.tbLoadedPdf;
   const waitBox = $("#tb-please-wait"), errEl = $("#tb-error");
   errEl.classList.add("hidden");
   waitBox.classList.remove("hidden");
-  $("#tb-please-wait-text").textContent = "Please wait — auto-detecting Book Title, Units & PDF Page Numbers...";
+  $("#tb-please-wait-text").textContent = "Please wait — auto-detecting Book Title, Units & exact PDF Page Numbers...";
 
   state.tbUnitsConfirmed = false;
   $("#tb-step5-wrap")?.classList.add("hidden");
@@ -2435,39 +2559,72 @@ async function detectTitleAndUnitsFromPdf() {
     const hintStr = ($("#tb-toc-pages-hint")?.value || "").trim();
     const m = hintStr.match(/^(\d+)\s*-\s*(\d+)$/);
     const startP = m ? Math.max(1, Number(m[1])) : 1;
-    const endP = m ? Math.min(numPages, Math.max(startP, Number(m[2])), startP + 14) : Math.min(numPages, isScanned ? 8 : 14);
+    const endP = m ? Math.min(numPages, Math.max(startP, Number(m[2])), startP + 14) : Math.min(numPages, isScanned ? 9 : 14);
 
     let parts = [];
     if (isScanned) {
-      parts = await renderPdfPagesToImages(pdf, startP, Math.min(endP, startP + 7), $("#tb-please-wait-text"));
+      parts = await renderPdfPagesToImages(pdf, startP, Math.min(endP, startP + 8), $("#tb-please-wait-text"));
     } else {
-      const openingText = pagesText.slice(startP - 1, endP).map((s) => `\n--- PDF Page ${s.page} ---\n${s.text}`).join("");
+      const openingText = pagesText.slice(startP - 1, endP).map((s) => {
+        const printed = pageMapInfo?.pdfToPrinted?.get(s.page);
+        return `\n--- PDF Page ${s.page}${printed ? ` (Printed Book Page ${printed})` : ""} ---\n${s.text}`;
+      }).join("");
       parts = [{ text: openingText.slice(0, 60000) }];
     }
+
+    const offsetNote = pageMapInfo?.offset !== null
+      ? `Detected printed page mapping in this PDF: Book pages run ${pageMapInfo.minPrinted} to ${pageMapInfo.maxPrinted} (offset: printed = PDF + ${pageMapInfo.offset}).`
+      : "This textbook may be Part I or Part II where printed page numbers continue from Part I (e.g. 89, 90...).";
 
     const ctx = getActiveContext();
     const res = await callBackend({
       taskType: "accurate",
       systemPrompt:
-        "Inspect the opening pages (Cover, Title Page, and Table of Contents) of this textbook PDF. " +
-        "1) Return detected_title (clean full textbook title; use metadata/filename hint only if cover text is unclear). " +
-        "2) Return ALL units/chapters found in the textbook with exact PDF page numbers (from_page to to_page, within 1.." + numPages + "). " +
-        "If the Table of Contents lists printed book page numbers, account for front-matter offset using the --- PDF Page X --- headers if visible.",
-      parts: [{ text: `File Name: ${file.name}\nPDF Metadata Title: ${metaTitle}\nTotal PDF Pages: ${numPages}\nClass: ${ctx.classLevel}\nSubject: ${ctx.subject}\nMedium: ${ctx.medium}\nDetect Book Title and list ALL Units with PDF From–To page numbers.` }, ...parts],
+        "Inspect the opening pages (Cover, Title Page, and Table of Contents) of this textbook PDF.\n" +
+        "1) Return detected_title (clean full textbook title).\n" +
+        "2) Read the Table of Contents carefully. Do NOT assume printed pages start from 1, 2, 3 (Part II textbooks continue printed page numbers from Part I, e.g., 89, 105, 123).\n" +
+        "3) For EACH unit, return:\n" +
+        "   - book_from_page and book_to_page: the EXACT printed book page numbers listed in the Table of Contents (if the TOC only prints start pages, set book_to_page = next unit's start - 1, or last printed page of the book).\n" +
+        "   - from_page and to_page: corresponding 1-based PDF file page numbers (1.." + numPages + ").\n" +
+        "4) If you see a printed page number on any opening body page (e.g. PDF Page 6 has printed page 90), also return sample_pdf_page and sample_printed_page.",
+      parts: [{
+        text: `File Name: ${file.name}\nPDF Metadata Title: ${metaTitle}\nTotal PDF Pages: ${numPages}\n${offsetNote}\nClass: ${ctx.classLevel}\nSubject: ${ctx.subject}\nMedium: ${ctx.medium}\nDetect Book Title and list ALL Units with exact book_from_page/book_to_page and from_page/to_page.`
+      }, ...parts],
       responseSchema: TEXTBOOK_TOC_SCHEMA
     });
 
     if (res.detected_title && $("#tb-title")) $("#tb-title").value = res.detected_title;
 
-    const existingUnits = existingDoc?.units || [];
+    let effectiveMapInfo = pageMapInfo;
+    if (effectiveMapInfo && effectiveMapInfo.offset === null && res.sample_pdf_page && res.sample_printed_page) {
+      const sampleOffset = Number(res.sample_printed_page) - Number(res.sample_pdf_page);
+      effectiveMapInfo = { ...effectiveMapInfo, offset: sampleOffset };
+    }
 
-    let units = (res.units || []).map((u) => {
-      const numStr = String(u.unit_number || "").trim();
+    const existingUnits = existingDoc?.units || [];
+    const rawUnits = res.units || [];
+
+    let units = rawUnits.map((u, idx) => {
+      const bookFrom = Number(u.book_from_page) || null;
+      const nextBookFrom = idx + 1 < rawUnits.length ? (Number(rawUnits[idx + 1].book_from_page) || null) : null;
+      let bookTo = Number(u.book_to_page) || null;
+      if (nextBookFrom && (!bookTo || bookTo >= nextBookFrom)) {
+        bookTo = nextBookFrom - 1;
+      } else if (!bookTo && effectiveMapInfo?.maxPrinted && idx === rawUnits.length - 1) {
+        bookTo = effectiveMapInfo.maxPrinted;
+      }
+
+      const fromPdf = resolvePdfPageFromPrinted(bookFrom, effectiveMapInfo, u.from_page, numPages);
+      const fallbackTo = idx === rawUnits.length - 1 ? numPages : u.to_page;
+      const toPdf = resolvePdfPageFromPrinted(bookTo, effectiveMapInfo, fallbackTo, numPages);
+
       const candidate = {
-        unit_number: numStr,
+        unit_number: String(u.unit_number || "").trim(),
         unit_title: String(u.unit_title || "").trim(),
-        from_page: Math.max(1, Math.min(numPages, Number(u.from_page) || 1)),
-        to_page: Math.max(1, Math.min(numPages, Number(u.to_page) || numPages))
+        from_page: fromPdf,
+        to_page: Math.max(fromPdf, toPdf),
+        ...(bookFrom ? { book_from_page: bookFrom } : {}),
+        ...(bookTo ? { book_to_page: Math.max(bookFrom || 1, bookTo) } : {})
       };
       const extractedAlready = isUnitAlreadyExtracted(candidate, existingUnits);
       return {
@@ -2477,7 +2634,13 @@ async function detectTitleAndUnitsFromPdf() {
       };
     });
 
-    if (!isScanned && units.length) units = refinePdfPageNumbersFromBody(pagesText, units, numPages);
+    units = units.map((u, i) => {
+      if (i + 1 < units.length && units[i + 1].from_page > u.from_page) {
+        const adjTo = units[i + 1].from_page - 1;
+        return { ...u, to_page: Math.max(u.from_page, Math.min(u.to_page, adjTo)) };
+      }
+      return u;
+    });
 
     state.tbDetectedUnits = units;
     state.tbConfirmedUnits = [];
@@ -2499,7 +2662,12 @@ function renderDetectedUnitsForStep4() {
     return;
   }
 
+  const pageMapInfo = state.tbLoadedPdf?.pageMapInfo;
+
   state.tbDetectedUnits.forEach((u) => {
+    const bookRangeText = u.book_from_page
+      ? ` (Book p. ${u.book_from_page}${u.book_to_page ? `–${u.book_to_page}` : ""})`
+      : "";
     const row = document.createElement("div");
     row.className = "unit-verify-row";
     row.innerHTML = `
@@ -2513,20 +2681,31 @@ function renderDetectedUnitsForStep4() {
         <input type="number" class="du-from" min="1" max="${state.tbLoadedPdf?.numPages || 999}" value="${u.from_page}" title="From PDF Page"/>
         <span>to</span>
         <input type="number" class="du-to" min="1" max="${state.tbLoadedPdf?.numPages || 999}" value="${u.to_page}" title="To PDF Page"/>
+        <small class="muted du-book-range">${escapeHtml(bookRangeText)}</small>
         <button type="button" class="btn btn-outline btn-sm du-peek-btn" title="Preview PDF Page">👁️ Peek</button>
       </div>
       <div class="pdf-peek-box hidden"></div>`;
 
+    const syncBookRangeHint = () => {
+      const bf = pageMapInfo?.pdfToPrinted?.get(u.from_page) ?? (pageMapInfo?.offset !== null && pageMapInfo?.offset !== undefined ? u.from_page + pageMapInfo.offset : null);
+      const bt = pageMapInfo?.pdfToPrinted?.get(u.to_page) ?? (pageMapInfo?.offset !== null && pageMapInfo?.offset !== undefined ? u.to_page + pageMapInfo.offset : null);
+      if (bf) u.book_from_page = bf;
+      if (bt) u.book_to_page = bt;
+      const hintEl = row.querySelector(".du-book-range");
+      if (hintEl) hintEl.textContent = u.book_from_page ? ` (Book p. ${u.book_from_page}${u.book_to_page ? `–${u.book_to_page}` : ""})` : "";
+    };
+
     row.querySelector(".du-num").addEventListener("input", (e) => { u.unit_number = e.target.value; });
     row.querySelector(".du-title").addEventListener("input", (e) => { u.unit_title = e.target.value; });
-    row.querySelector(".du-from").addEventListener("input", (e) => { u.from_page = Number(e.target.value) || 1; });
-    row.querySelector(".du-to").addEventListener("input", (e) => { u.to_page = Number(e.target.value) || u.from_page; });
+    row.querySelector(".du-from").addEventListener("input", (e) => { u.from_page = Number(e.target.value) || 1; syncBookRangeHint(); });
+    row.querySelector(".du-to").addEventListener("input", (e) => { u.to_page = Number(e.target.value) || u.from_page; syncBookRangeHint(); });
 
     row.querySelector(".du-peek-btn").addEventListener("click", async () => {
       const peekBox = row.querySelector(".pdf-peek-box");
       if (!peekBox.classList.contains("hidden")) { peekBox.classList.add("hidden"); return; }
       if (!state.tbLoadedPdf?.pdf) return;
       const pNum = Math.max(1, Math.min(state.tbLoadedPdf.numPages, Number(row.querySelector(".du-from").value) || 1));
+      const printedP = pageMapInfo?.pdfToPrinted?.get(pNum) ?? u.book_from_page ?? null;
       peekBox.classList.remove("hidden");
       peekBox.innerHTML = `<small class="muted">Rendering PDF Page ${pNum}...</small>`;
       const page = await state.tbLoadedPdf.pdf.getPage(pNum);
@@ -2534,7 +2713,7 @@ function renderDetectedUnitsForStep4() {
       const canvas = document.createElement("canvas");
       canvas.width = vp.width; canvas.height = vp.height;
       await page.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
-      peekBox.innerHTML = `<div class="muted mb-sm">PDF Page ${pNum}</div>`;
+      peekBox.innerHTML = `<div class="muted mb-sm">PDF Page ${pNum}${printedP ? ` (Book Page ${printedP})` : ""}</div>`;
       peekBox.appendChild(canvas);
     });
 
@@ -2578,6 +2757,7 @@ function renderStep5UnitSelector() {
   if (selectAllBtn) selectAllBtn.disabled = false;
 
   visibleUnits.forEach((u) => {
+    const bookTag = u.book_from_page ? ` • Book p. ${u.book_from_page}–${u.book_to_page || u.book_from_page}` : "";
     const row = document.createElement("div");
     row.className = "co-check-row";
     row.innerHTML = `
@@ -2585,7 +2765,7 @@ function renderStep5UnitSelector() {
         <input type="checkbox" class="s5-unit-cb" ${u.checked ? "checked" : ""}/>
         <span>
           <strong>Unit ${escapeHtml(u.unit_number)}:</strong> ${escapeHtml(u.unit_title)}
-          <small class="muted">(PDF Pages ${u.from_page}–${u.to_page})</small>
+          <small class="muted">(PDF Pages ${u.from_page}–${u.to_page}${escapeHtml(bookTag)})</small>
         </span>
       </label>`;
     row.querySelector(".s5-unit-cb").addEventListener("change", (e) => { u.checked = e.target.checked; });
