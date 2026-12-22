@@ -658,3 +658,101 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
   text-align-last: left;
   line-height: 1.45;
 }
+
+
+/* ==================== LEVEL 3.2: CONTAINER-LESS GUIDE, SEPARATED TLM/BB, CWSN LIST & IN-PLACE EDIT ==================== */
+.step-guide-box {
+  margin-top: 12px;
+  padding: 6px 0 0;
+  background: transparent;
+  border: none;
+  border-top: 1px dashed var(--border);
+  border-radius: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.guide-row {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 4px 0;
+  font-size: 0.84rem;
+}
+
+.tlm-bb-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.bb-subbox,
+.tlm-subbox {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 9px 11px;
+  font-size: 0.88rem;
+}
+
+.bb-subbox {
+  border-left: 4px solid #37474f;
+}
+
+.tlm-subbox {
+  border-left: 4px solid var(--green);
+}
+
+.subbox-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 4px;
+  color: var(--text-muted);
+}
+
+.cwsn-points-list {
+  margin: 4px 0 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 5px;
+}
+
+.cwsn-points-list li {
+  line-height: 1.45;
+  font-size: 0.9rem;
+}
+
+.inline-edit-input {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 9px;
+  border: 1px solid var(--green);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.inline-edit-area {
+  width: 100%;
+  min-height: 74px;
+  padding: 7px 9px;
+  border: 1px solid var(--green);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+@media (max-width: 768px) {
+  .tlm-bb-split {
+    grid-template-columns: 1fr;
+  }
+}
+.workspace-main.preview-mobile .tlm-bb-split {
+  grid-template-columns: 1fr !important;
+}
