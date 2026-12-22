@@ -481,7 +481,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
     break-inside: avoid;
     page-break-inside: avoid;
   }
-  .unit-plan-break:not(:first-child) {
+  .unit-plan-break:not([data-mp-index="0"]) {
     break-before: page;
     page-break-before: always;
   }
