@@ -157,9 +157,10 @@ function addProfilePairRow(defaultCls = "7", defaultSubj = "") {
   row.className = "pair-row";
   row.innerHTML = `
     <select class="pair-class" required>
+      ${state.isAdmin ? `<option value="all" ${String(defaultCls) === "all" ? "selected" : ""}>All Classes</option>` : ""}
       ${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${String(i + 1) === String(defaultCls) ? "selected" : ""}>Class ${i + 1}</option>`).join("")}
     </select>
-    <input class="pair-subject" type="text" list="subject-suggestions" value="${escapeHtml(defaultSubj)}" placeholder="Subject" required />
+    <input class="pair-subject" type="text" list="subject-suggestions" value="${escapeHtml(defaultSubj)}" placeholder="${state.isAdmin ? "All Subjects or Subject name" : "Subject"}" required />
     <button type="button" class="btn btn-danger btn-sm remove-pair-btn ${isFirst ? "hidden" : ""}">✕</button>`;
   row.querySelector(".remove-pair-btn").addEventListener("click", () => row.remove());
   container.appendChild(row);
@@ -194,7 +195,9 @@ function openProfileModal(isFirstTime) {
   $("#pf-error").classList.add("hidden"); $("#pf-link-row").classList.add("hidden");
   $$(".pf-teacher-only").forEach((el) => el.classList.remove("hidden"));
 
-  $("#profile-modal-title").textContent = isFirstTime ? "Complete Your Teacher Profile" : "Teacher Profile";
+  $("#profile-modal-title").textContent = state.isAdmin
+    ? "Admin Profile (All Classes, Subjects & Mediums)"
+    : (isFirstTime ? "Complete Your Teacher Profile" : "Teacher Profile");
   $("#profile-modal-sub").textContent = isFirstTime
     ? "Required once on first sign-in before entering the portal."
     : "Update your photo, details & Classes/Subjects.";
@@ -202,18 +205,50 @@ function openProfileModal(isFirstTime) {
   $("#pf-submit-btn").textContent = isFirstTime ? "Save Profile & Enter Portal →" : "Save Profile Changes";
 
   const p = state.profile;
-  $("#pf-name").value = p.name || state.user?.displayName || "";
+  $("#pf-name").value = p.name || state.user?.displayName || (state.isAdmin ? "Admin" : "");
   $("#pf-mobile").value = p.mobile || "";
   $("#pf-email").value = state.user?.email || p.email || "";
-  $("#pf-designation").value = p.designation || "";
+  $("#pf-designation").value = p.designation || (state.isAdmin ? "Headmaster / Principal" : "");
   $("#pf-school").value = p.school || "";
-  $("#pf-medium").value = p.preferredMedium || "English";
+
+  // Add "All Mediums" option in Profile Medium selector for Admin
+  const pfMed = $("#pf-medium");
+  const allMedOpt = pfMed.querySelector('option[value="all"]');
+  if (state.isAdmin && !allMedOpt) {
+    const o = document.createElement("option");
+    o.value = "all";
+    o.textContent = "All Mediums (English, Malayalam & Bilingual)";
+    pfMed.insertBefore(o, pfMed.firstChild);
+  } else if (!state.isAdmin && allMedOpt) {
+    allMedOpt.remove();
+  }
+  pfMed.value = p.preferredMedium || (state.isAdmin ? "all" : "English");
+
+  // Add quick "All Classes & Subjects" button for Admin in Profile Modal
+  const addPairBtn = $("#pf-add-pair-btn");
+  let allBtn = $("#pf-admin-all-btn");
+  if (state.isAdmin && !allBtn && addPairBtn) {
+    allBtn = document.createElement("button");
+    allBtn.type = "button";
+    allBtn.id = "pf-admin-all-btn";
+    allBtn.className = "btn btn-tangerine btn-sm";
+    allBtn.textContent = "🌐 All Classes & Subjects";
+    allBtn.addEventListener("click", () => {
+      $("#pf-pairs-container").innerHTML = "";
+      addProfilePairRow("all", "All Subjects");
+      $("#pf-medium").value = "all";
+      showToast("Set to All Classes, All Subjects & All Mediums!");
+    });
+    addPairBtn.parentElement.insertBefore(allBtn, addPairBtn);
+  }
+  if (allBtn) allBtn.classList.toggle("hidden", !state.isAdmin);
+
   updateAvatarPreview(p.photoURL || state.user?.photoURL || "", $("#pf-name").value);
 
   const box = $("#pf-pairs-container"); box.innerHTML = "";
   const pairs = Array.isArray(p.assignments) && p.assignments.length
     ? p.assignments
-    : [{ classLevel: p.preferredClass || "7", subject: p.preferredSubject || "" }];
+    : [state.isAdmin ? { classLevel: "all", subject: "All Subjects" } : { classLevel: p.preferredClass || "7", subject: p.preferredSubject || "" }];
   pairs.forEach((pair) => addProfilePairRow(pair.classLevel, pair.subject));
 
   const agreeEl = $("#pf-agree-terms");
@@ -1363,46 +1398,87 @@ function renderCustomMediaPlayersInto(box, mediaList, groupId, opts = {}) {
 // ==================== MICRO PLAN & UNIT PLAN ====================
 function getCurrentUnitKey() { return `${$("#mp-book-select")?.value || "manual"}_${$("#mp-unit-select")?.value || "0"}`; }
 
-function getCompletedMicroPlansAndCos(book, unit) {
-  const usedCos = new Set(), matchingPlansMap = new Map();
-  if (!book || !unit) return { usedCos, matchingSavedPlans: [] };
-  const unitLabel = `Unit ${unit.unit_number}: ${unit.unit_title}`, key = getCurrentUnitKey();
+function normCoText(s) {
+  return String(s || "").trim().replace(/\s+/g, " ").toLowerCase();
+}
 
-  (state.mpUsedCoMap[key] || new Set()).forEach((c) => usedCos.add(c));
+async function refreshGlobalCoLocks() {
+  if (!db || !state.user) return;
+  try {
+    const [lessons, pending, coveredSnap] = await Promise.all([
+      fetchCollection("shared_lessons"),
+      fetchCollection("pending_approvals"),
+      getDocs(collection(db, "covered_cos"))
+    ]);
+    state.sharedLessons = lessons;
+    state.pendingApprovals = pending;
+    const map = {};
+    coveredSnap.forEach((d) => {
+      const data = d.data();
+      if (data.bookId && data.unitLabel) {
+        map[`${data.bookId}|||${data.unitLabel}`] = new Set((data.cos || []).map(normCoText));
+      }
+    });
+    state.coveredCosMap = map;
+    populateMicroPlanCos();
+  } catch (err) {
+    console.warn("CO lock refresh:", err.message);
+  }
+}
+
+function getCompletedMicroPlansAndCos(book, unit) {
+  const usedNormCos = new Set();
+  const matchingPlansMap = new Map();
+  if (!book || !unit) return { usedCos: new Set(), matchingSavedPlans: [] };
+
+  const unitLabel = `Unit ${unit.unit_number}: ${unit.unit_title}`;
+  const key = getCurrentUnitKey();
+  const addCos = (arr) => (arr || []).forEach((c) => usedNormCos.add(normCoText(c)));
+
+  // 1. Current session
+  (state.mpUsedCoMap[key] || new Set()).forEach((c) => usedNormCos.add(normCoText(c)));
   state.mpUnitPlans.forEach((mp) => {
     if (mp.meta?.bookId === book.id && mp.unitLabel === unitLabel) {
-      (mp.selectedCos || []).forEach((c) => usedCos.add(c)); matchingPlansMap.set(mp.id, mp);
+      addCos(mp.selectedCos); addCos(mp.plan?.mapped_cos);
+      matchingPlansMap.set(mp.id, mp);
     }
   });
 
+  // 2. Current user's Saved items
   state.savedItems.filter((s) => s.savedType === "lesson").forEach((s) => {
     const p = s.payload; if (!p) return;
     if (p.isUnitPlan && p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
-      (p.microPlans || []).forEach((mp) => { (mp.selectedCos || []).forEach((c) => usedCos.add(c)); matchingPlansMap.set(mp.id, mp); });
+      (p.microPlans || []).forEach((mp) => { addCos(mp.selectedCos); addCos(mp.plan?.mapped_cos); matchingPlansMap.set(mp.id, mp); });
     } else if (p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
-      (p.selectedCos || []).forEach((c) => usedCos.add(c)); matchingPlansMap.set(p.id, p);
+      addCos(p.selectedCos); addCos(p.plan?.mapped_cos); matchingPlansMap.set(p.id, p);
     }
   });
 
+  // 3. Global Approved Shared Micro & Unit Plans (any login)
   state.sharedLessons.forEach((p) => {
     if (p.isUnitPlan && p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
-      (p.microPlans || []).forEach((mp) => { (mp.selectedCos || []).forEach((c) => usedCos.add(c)); matchingPlansMap.set(mp.id, mp); });
+      (p.microPlans || []).forEach((mp) => { addCos(mp.selectedCos); addCos(mp.plan?.mapped_cos); matchingPlansMap.set(mp.id, mp); });
     } else if (!p.isUnitPlan && p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
-      (p.selectedCos || []).forEach((c) => usedCos.add(c)); matchingPlansMap.set(p.id, p);
+      addCos(p.selectedCos); addCos(p.plan?.mapped_cos); matchingPlansMap.set(p.id, p);
     }
   });
 
+  // 4. Global Pending Approval Submissions (unapproved, any login)
   state.pendingApprovals.filter((a) => a.targetCollection === "shared_lessons").forEach((a) => {
     const p = a.payload; if (!p) return;
     if (p.isUnitPlan && p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
-      (p.microPlans || []).forEach((mp) => (mp.selectedCos || []).forEach((c) => usedCos.add(c)));
+      (p.microPlans || []).forEach((mp) => { addCos(mp.selectedCos); addCos(mp.plan?.mapped_cos); });
     } else if (!p.isUnitPlan && p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
-      (p.selectedCos || []).forEach((c) => usedCos.add(c));
+      addCos(p.selectedCos); addCos(p.plan?.mapped_cos);
     }
   });
 
-  (state.coveredCosMap[`${book.id}|||${unitLabel}`] || new Set()).forEach((c) => usedCos.add(c));
-  return { usedCos, matchingSavedPlans: Array.from(matchingPlansMap.values()) };
+  // 5. Global Covered COs Registry (generated/saved in any login)
+  (state.coveredCosMap[`${book.id}|||${unitLabel}`] || new Set()).forEach((c) => usedNormCos.add(normCoText(c)));
+
+  // Map normalized set back to original unit.cos strings
+  const matchedOriginalCos = new Set((unit.cos || []).filter((co) => usedNormCos.has(normCoText(co))));
+  return { usedCos: matchedOriginalCos, matchingSavedPlans: Array.from(matchingPlansMap.values()) };
 }
 
 function populateMicroPlanUnits() {
@@ -2294,6 +2370,7 @@ function switchTab(tab) {
   state.activeTab = tab;
   $$(".nav-item, .mob-nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
   $$(".tab-view").forEach((v) => v.classList.toggle("active", v.id === `view-${tab}`));
+  if (tab === "lesson") refreshGlobalCoLocks();
   if ((tab === "users" || tab === "approval") && state.isAdmin) loadAdminCollections();
 }
 
