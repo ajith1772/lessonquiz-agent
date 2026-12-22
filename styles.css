@@ -588,3 +588,24 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
 .outcome-edit-row.is-lo {
   border-left-color: var(--green);
 }
+
+/* ==================== LEVEL 6: PLEASE WAIT BOX & CHAPTER INTRO CARD ==================== */
+.please-wait-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  background: var(--tangerine-soft);
+  border: 1px solid var(--tangerine);
+  border-radius: 10px;
+}
+
+.spinner-dot {
+  font-size: 1.4rem;
+  animation: pulse-wait 1.1s ease-in-out infinite;
+}
+
+@keyframes pulse-wait {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.92); }
+}
