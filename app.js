@@ -31,6 +31,10 @@ const state = {
   },
   textbooks: [],
   selectedTextbook: null,
+  tbLoadedPdf: null,
+  tbDetectedUnits: [],
+  tbUnitsConfirmed: false,
+  tbExtractedVerified: false,
   sharedLessons: [],
   sharedActivities: [],
   sharedExams: [],
@@ -113,10 +117,7 @@ async function handleSigninEmail(e) {
     const { email, password } = validateSigninInputs();
     await signInWithEmailAndPassword(auth, email, password);
     $("#signin-modal").classList.add("hidden");
-  } catch (err) {
-    errBox.textContent = formatAuthError(err);
-    errBox.classList.remove("hidden");
-  }
+  } catch (err) { errBox.textContent = formatAuthError(err); errBox.classList.remove("hidden"); }
 }
 
 async function handleCreateEmailLogin() {
@@ -127,19 +128,12 @@ async function handleCreateEmailLogin() {
     await createUserWithEmailAndPassword(auth, email, password);
     $("#signin-modal").classList.add("hidden");
     showToast("Email login created! Please complete your profile.");
-  } catch (err) {
-    errBox.textContent = formatAuthError(err);
-    errBox.classList.remove("hidden");
-  }
+  } catch (err) { errBox.textContent = formatAuthError(err); errBox.classList.remove("hidden"); }
 }
 
 async function handleSigninGoogle() {
   const errBox = $("#si-error"); errBox.classList.add("hidden");
-  if (!auth) {
-    errBox.textContent = state.initError || "Firebase not initialized. Check docs/firebase-config.js.";
-    errBox.classList.remove("hidden");
-    return;
-  }
+  if (!auth) { errBox.textContent = state.initError || "Firebase not initialized. Check docs/firebase-config.js."; errBox.classList.remove("hidden"); return; }
   const provider = new GoogleAuthProvider();
   try {
     await signInWithPopup(auth, provider);
@@ -211,27 +205,21 @@ function openProfileModal(isFirstTime) {
   $("#pf-designation").value = p.designation || (state.isAdmin ? "Headmaster / Principal" : "");
   $("#pf-school").value = p.school || "";
 
-  // Add "All Mediums" option in Profile Medium selector for Admin
   const pfMed = $("#pf-medium");
   const allMedOpt = pfMed.querySelector('option[value="all"]');
   if (state.isAdmin && !allMedOpt) {
-    const o = document.createElement("option");
-    o.value = "all";
-    o.textContent = "All Mediums (English, Malayalam & Bilingual)";
+    const o = document.createElement("option"); o.value = "all"; o.textContent = "All Mediums (English, Malayalam & Bilingual)";
     pfMed.insertBefore(o, pfMed.firstChild);
   } else if (!state.isAdmin && allMedOpt) {
     allMedOpt.remove();
   }
   pfMed.value = p.preferredMedium || (state.isAdmin ? "all" : "English");
 
-  // Add quick "All Classes & Subjects" button for Admin in Profile Modal
   const addPairBtn = $("#pf-add-pair-btn");
   let allBtn = $("#pf-admin-all-btn");
   if (state.isAdmin && !allBtn && addPairBtn) {
     allBtn = document.createElement("button");
-    allBtn.type = "button";
-    allBtn.id = "pf-admin-all-btn";
-    allBtn.className = "btn btn-tangerine btn-sm";
+    allBtn.type = "button"; allBtn.id = "pf-admin-all-btn"; allBtn.className = "btn btn-tangerine btn-sm";
     allBtn.textContent = "🌐 All Classes & Subjects";
     allBtn.addEventListener("click", () => {
       $("#pf-pairs-container").innerHTML = "";
@@ -279,8 +267,8 @@ async function handleProfileSubmit(e) {
     const updated = {
       ...state.profile, name, mobile, email, designation, school, photoURL: state.draftPhotoUrl || "",
       preferredMedium, assignments,
-      preferredClass: state.profile.preferredClass || assignments[0].classLevel,
-      preferredSubject: state.profile.preferredSubject || assignments[0].subject,
+      preferredClass: state.profile.preferredClass || (assignments[0].classLevel === "all" ? "7" : assignments[0].classLevel),
+      preferredSubject: state.profile.preferredSubject || (assignments[0].subject === "All Subjects" ? "Basic Science" : assignments[0].subject),
       termsAccepted: true, termsAcceptedAt: state.profile.termsAcceptedAt || new Date().toISOString(),
       profileCompleted: true, updatedAt: new Date().toISOString()
     };
@@ -381,9 +369,14 @@ function printPublicOrShowcaseItemA4(item) {
   let bodyHtml = "";
   if (item.kind === "textbook") {
     const b = item.raw;
-    bodyHtml = `<p>${escapeHtml(b.book_summary)}</p>` + (b.units || []).map((u) => `
-      <div class="unit-card mb-sm"><h4>Unit ${escapeHtml(u.unit_number)}: ${escapeHtml(u.unit_title)}</h4><p>${escapeHtml(u.summary)}</p>
-      ${(u.cos || []).map((c) => `<span class="co-chip">${escapeHtml(c)}</span>`).join("")}</div>`).join("");
+    const intro = b.introduction_welcome;
+    const introHtml = intro?.welcome_message
+      ? `<div class="welcome-intro-card mb-sm"><h4>${escapeHtml(intro.heading || "Introduction / Welcome")}</h4><p>${escapeHtml(intro.welcome_message)}</p>${(intro.highlights || []).length ? `<ul>${intro.highlights.map((h) => `<li>${escapeHtml(h)}</li>`).join("")}</ul>` : ""}</div>`
+      : "";
+    bodyHtml = introHtml + `<p>${escapeHtml(b.book_summary)}</p>` + (b.units || []).map((u) => `
+      <div class="unit-card mb-sm"><h4>Unit ${escapeHtml(u.unit_number)}: ${escapeHtml(u.unit_title)}${u.from_page ? ` (PDF Pages ${u.from_page}–${u.to_page})` : ""}</h4><p>${escapeHtml(u.summary)}</p>
+      ${(u.los || []).length ? `<strong>LOs:</strong>${u.los.map((l) => `<span class="co-chip">${escapeHtml(l)}</span>`).join("")}` : ""}
+      ${(u.cos || []).length ? `<strong>COs:</strong>${u.cos.map((c) => `<span class="co-chip">${escapeHtml(c)}</span>`).join("")}` : ""}</div>`).join("");
   } else if (item.kind === "lesson") {
     const list = item.raw.isUnitPlan ? (item.raw.microPlans || []) : [item.raw];
     bodyHtml = list.map((mp, idx) => renderMicroPlanHtml(mp, idx, false)).join("");
@@ -490,14 +483,22 @@ function renderShowcaseCategoryPills() {
 
 function downloadTextbookSummary(book) {
   const lines = [`${book.title} (Class ${book.classLevel} • ${book.subject} • ${book.medium})`, "", book.book_summary || "", ""];
+  if (book.introduction_welcome?.welcome_message) {
+    lines.push(`=== ${book.introduction_welcome.heading || "Introduction / Welcome"} ===`, book.introduction_welcome.welcome_message);
+    (book.introduction_welcome.highlights || []).forEach((h) => lines.push(`  * ${h}`));
+    lines.push("");
+  }
   (book.units || []).forEach((u) => {
-    lines.push(`=== Unit ${u.unit_number}: ${u.unit_title} ===`, u.summary || "", "COs:");
-    (u.cos || []).forEach((c) => lines.push(`  - ${c}`)); lines.push("");
+    lines.push(`=== Unit ${u.unit_number}: ${u.unit_title}${u.from_page ? ` (PDF Pages ${u.from_page}-${u.to_page})` : ""} ===`, u.summary || "");
+    if ((u.los || []).length) { lines.push("LOs:"); u.los.forEach((l) => lines.push(`  - ${l}`)); }
+    lines.push("COs:");
+    (u.cos || []).forEach((c) => lines.push(`  - ${c}`));
+    lines.push("");
   });
   const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/plain;charset=utf-8;" });
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
   a.download = `${book.title.replace(/[^a-z0-9]+/gi, "_")}_Units_COs.txt`; a.click();
-  showToast("Textbook Units & COs downloaded!");
+  showToast("Textbook Units, LOs & COs downloaded!");
 }
 
 function extractSharedMediaShowcaseItems() {
@@ -608,9 +609,13 @@ function renderPublicPreviewBody() {
   const body = $("#pub-prev-body"), canFull = Boolean(state.user);
 
   if (item.kind === "textbook") {
-    const b = item.raw;
-    body.innerHTML = `<p class="muted">${escapeHtml(b.book_summary)}</p>` + (b.units || []).map((u) => `
-      <div class="unit-card mb-sm"><h4>Unit ${escapeHtml(u.unit_number)}: ${escapeHtml(u.unit_title)}</h4><p class="muted">${escapeHtml(u.summary)}</p>
+    const b = item.raw, intro = b.introduction_welcome;
+    const introHtml = intro?.welcome_message
+      ? `<div class="welcome-intro-card mb-sm"><h4>👋 ${escapeHtml(intro.heading || "Introduction / Welcome")}</h4><p>${escapeHtml(intro.welcome_message)}</p>${(intro.highlights || []).length ? `<ul>${intro.highlights.map((h) => `<li>${escapeHtml(h)}</li>`).join("")}</ul>` : ""}</div>`
+      : "";
+    body.innerHTML = introHtml + `<p class="muted">${escapeHtml(b.book_summary)}</p>` + (b.units || []).map((u) => `
+      <div class="unit-card mb-sm"><h4>Unit ${escapeHtml(u.unit_number)}: ${escapeHtml(u.unit_title)}${u.from_page ? ` (PDF Pages ${u.from_page}–${u.to_page})` : ""}</h4><p class="muted">${escapeHtml(u.summary)}</p>
+      ${(u.los || []).map((l) => `<span class="co-chip" style="border-left-color:var(--green)">${escapeHtml(l)}</span>`).join("")}
       ${(u.cos || []).map((c) => `<span class="co-chip">${escapeHtml(c)}</span>`).join("")}</div>`).join("");
   } else if (item.kind === "media") {
     body.innerHTML = `<div id="pub-media-slot"></div>`;
@@ -798,7 +803,7 @@ function populateTopContextSelectors() {
     noteEl?.classList.add("hidden");
     admCls.classList.remove("hidden");
     admSubj.classList.remove("hidden");
-    medSel.value = "all";
+    medSel.value = state.profile.preferredMedium || "all";
     admCls.value = "all";
     admSubj.value = "";
   } else {
@@ -833,12 +838,13 @@ function getActiveContext() {
     const cls = $("#ctx-admin-class")?.value || "all";
     const subjRaw = ($("#ctx-admin-subject")?.value || "").trim();
     const med = $("#ctx-medium-select")?.value || "all";
+    const fallbackCls = state.profile.preferredClass === "all" ? "7" : (state.profile.preferredClass || "7");
+    const fallbackSubj = (!state.profile.preferredSubject || state.profile.preferredSubject === "All Subjects") ? "General" : state.profile.preferredSubject;
+    const fallbackMed = state.profile.preferredMedium === "all" ? "English" : (state.profile.preferredMedium || "English");
     return {
-      classLevel: cls === "all" ? (state.profile.preferredClass || "7") : cls,
-      subject: (!subjRaw || subjRaw.toLowerCase() === "all" || subjRaw.toLowerCase() === "all subjects")
-        ? (state.profile.preferredSubject || "General")
-        : subjRaw,
-      medium: med === "all" ? (state.profile.preferredMedium || "English") : med,
+      classLevel: cls === "all" ? fallbackCls : cls,
+      subject: (!subjRaw || subjRaw.toLowerCase() === "all" || subjRaw.toLowerCase() === "all subjects") ? fallbackSubj : subjRaw,
+      medium: med === "all" ? fallbackMed : med,
       filterClass: cls,
       filterSubject: subjRaw,
       filterMedium: med
@@ -871,6 +877,10 @@ function matchesConcerned(itemMetaOrBook) {
 }
 
 // ==================== SHARED, SAVED & CROSS-LOGIN CO TRACKING ====================
+function normCoText(s) {
+  return String(s || "").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
 async function fetchCollection(colName) {
   if (!db) return [];
   const snap = await getDocs(query(collection(db, colName), orderBy("createdAt", "desc")));
@@ -886,7 +896,7 @@ async function recordCoveredCos(bookId, unitLabel, cosList) {
   const docId = makeCoveredCosDocId(bookId, unitLabel);
   const key = `${bookId}|||${unitLabel}`;
   if (!state.coveredCosMap[key]) state.coveredCosMap[key] = new Set();
-  cosList.forEach((c) => state.coveredCosMap[key].add(c));
+  cosList.forEach((c) => state.coveredCosMap[key].add(normCoText(c)));
   try {
     await setDoc(doc(db, "covered_cos", docId), { bookId, unitLabel, cos: arrayUnion(...cosList), updatedAt: new Date().toISOString() }, { merge: true });
   } catch (err) { console.warn("Covered COs sync:", err.message); }
@@ -907,6 +917,28 @@ async function releaseCoveredCos(payload) {
   }
 }
 
+async function refreshGlobalCoLocks() {
+  if (!db || !state.user) return;
+  try {
+    const [lessons, pending, coveredSnap] = await Promise.all([
+      fetchCollection("shared_lessons"),
+      fetchCollection("pending_approvals"),
+      getDocs(collection(db, "covered_cos"))
+    ]);
+    state.sharedLessons = lessons;
+    state.pendingApprovals = pending;
+    const map = {};
+    coveredSnap.forEach((d) => {
+      const data = d.data();
+      if (data.bookId && data.unitLabel) {
+        map[`${data.bookId}|||${data.unitLabel}`] = new Set((data.cos || []).map(normCoText));
+      }
+    });
+    state.coveredCosMap = map;
+    populateMicroPlanCos();
+  } catch (err) { console.warn("CO lock refresh:", err.message); }
+}
+
 async function loadAllSharedCollections() {
   if (!db) return;
   const [books, lessons, acts, exams] = await Promise.all([
@@ -922,7 +954,7 @@ async function loadAllSharedCollections() {
       const map = {};
       coveredSnap.forEach((d) => {
         const data = d.data();
-        if (data.bookId && data.unitLabel) map[`${data.bookId}|||${data.unitLabel}`] = new Set(data.cos || []);
+        if (data.bookId && data.unitLabel) map[`${data.bookId}|||${data.unitLabel}`] = new Set((data.cos || []).map(normCoText));
       });
       state.coveredCosMap = map;
     } catch (err) { console.warn("Global CO lock load:", err.message); }
@@ -999,7 +1031,7 @@ function renderSavedList() {
         switchTab("lesson");
       } else if (item.savedType === "activity") { renderActivityOutput(item.payload, true); switchTab("activity"); }
       else if (item.savedType === "exam") { state.showAllExamAnswers = false; renderExamOutput(item.payload, true); switchTab("exam"); }
-      else if (item.savedType === "textbook") { renderSelectedTextbook(item.payload); switchTab("textbooks"); }
+      else if (item.savedType === "textbook") { renderSelectedTextbook(item.payload, false); switchTab("textbooks"); }
     });
     el.querySelector(".del-btn").addEventListener("click", () => removeSavedItem(item.id));
     list.appendChild(el);
@@ -1173,6 +1205,7 @@ function renderUsersList() {
             <option value="English" ${u.preferredMedium === "English" ? "selected" : ""}>English</option>
             <option value="Malayalam" ${u.preferredMedium === "Malayalam" ? "selected" : ""}>Malayalam</option>
             <option value="Bilingual" ${u.preferredMedium === "Bilingual" ? "selected" : ""}>Bilingual</option>
+            <option value="all" ${u.preferredMedium === "all" ? "selected" : ""}>All Mediums</option>
           </select>
           <input type="text" class="inline-edit-input um-pairs" value="${escapeHtml(pairsCsv)}" placeholder="7:Basic Science, 8:Physics"/>
         </div>
@@ -1203,7 +1236,8 @@ function renderUsersList() {
     el.querySelector(".um-save-btn").addEventListener("click", async () => {
       const parsedPairs = el.querySelector(".um-pairs").value.split(",").map((s) => s.trim()).filter(Boolean).map((item) => {
         const [cls, ...rest] = item.split(":");
-        return { classLevel: (cls || "7").replace(/\D/g, "") || "7", subject: rest.join(":").trim() || "General" };
+        const cStr = (cls || "").trim().toLowerCase() === "all" ? "all" : ((cls || "7").replace(/\D/g, "") || "7");
+        return { classLevel: cStr, subject: rest.join(":").trim() || "General" };
       });
       const patch = {
         name: el.querySelector(".um-name").value.trim() || u.name,
@@ -1398,44 +1432,12 @@ function renderCustomMediaPlayersInto(box, mediaList, groupId, opts = {}) {
 // ==================== MICRO PLAN & UNIT PLAN ====================
 function getCurrentUnitKey() { return `${$("#mp-book-select")?.value || "manual"}_${$("#mp-unit-select")?.value || "0"}`; }
 
-function normCoText(s) {
-  return String(s || "").trim().replace(/\s+/g, " ").toLowerCase();
-}
-
-async function refreshGlobalCoLocks() {
-  if (!db || !state.user) return;
-  try {
-    const [lessons, pending, coveredSnap] = await Promise.all([
-      fetchCollection("shared_lessons"),
-      fetchCollection("pending_approvals"),
-      getDocs(collection(db, "covered_cos"))
-    ]);
-    state.sharedLessons = lessons;
-    state.pendingApprovals = pending;
-    const map = {};
-    coveredSnap.forEach((d) => {
-      const data = d.data();
-      if (data.bookId && data.unitLabel) {
-        map[`${data.bookId}|||${data.unitLabel}`] = new Set((data.cos || []).map(normCoText));
-      }
-    });
-    state.coveredCosMap = map;
-    populateMicroPlanCos();
-  } catch (err) {
-    console.warn("CO lock refresh:", err.message);
-  }
-}
-
 function getCompletedMicroPlansAndCos(book, unit) {
-  const usedNormCos = new Set();
-  const matchingPlansMap = new Map();
+  const usedNormCos = new Set(), matchingPlansMap = new Map();
   if (!book || !unit) return { usedCos: new Set(), matchingSavedPlans: [] };
-
-  const unitLabel = `Unit ${unit.unit_number}: ${unit.unit_title}`;
-  const key = getCurrentUnitKey();
+  const unitLabel = `Unit ${unit.unit_number}: ${unit.unit_title}`, key = getCurrentUnitKey();
   const addCos = (arr) => (arr || []).forEach((c) => usedNormCos.add(normCoText(c)));
 
-  // 1. Current session
   (state.mpUsedCoMap[key] || new Set()).forEach((c) => usedNormCos.add(normCoText(c)));
   state.mpUnitPlans.forEach((mp) => {
     if (mp.meta?.bookId === book.id && mp.unitLabel === unitLabel) {
@@ -1444,7 +1446,6 @@ function getCompletedMicroPlansAndCos(book, unit) {
     }
   });
 
-  // 2. Current user's Saved items
   state.savedItems.filter((s) => s.savedType === "lesson").forEach((s) => {
     const p = s.payload; if (!p) return;
     if (p.isUnitPlan && p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
@@ -1454,7 +1455,6 @@ function getCompletedMicroPlansAndCos(book, unit) {
     }
   });
 
-  // 3. Global Approved Shared Micro & Unit Plans (any login)
   state.sharedLessons.forEach((p) => {
     if (p.isUnitPlan && p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
       (p.microPlans || []).forEach((mp) => { addCos(mp.selectedCos); addCos(mp.plan?.mapped_cos); matchingPlansMap.set(mp.id, mp); });
@@ -1463,7 +1463,6 @@ function getCompletedMicroPlansAndCos(book, unit) {
     }
   });
 
-  // 4. Global Pending Approval Submissions (unapproved, any login)
   state.pendingApprovals.filter((a) => a.targetCollection === "shared_lessons").forEach((a) => {
     const p = a.payload; if (!p) return;
     if (p.isUnitPlan && p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
@@ -1473,10 +1472,7 @@ function getCompletedMicroPlansAndCos(book, unit) {
     }
   });
 
-  // 5. Global Covered COs Registry (generated/saved in any login)
   (state.coveredCosMap[`${book.id}|||${unitLabel}`] || new Set()).forEach((c) => usedNormCos.add(normCoText(c)));
-
-  // Map normalized set back to original unit.cos strings
   const matchedOriginalCos = new Set((unit.cos || []).filter((co) => usedNormCos.has(normCoText(co))));
   return { usedCos: matchedOriginalCos, matchingSavedPlans: Array.from(matchingPlansMap.values()) };
 }
@@ -1990,71 +1986,72 @@ function renderCombinedUnitPlan(unitPlan, isShared) {
 }
 
 function renderSharedLessons() {
-  const list = $("#shared-lessons-list");
-  if (!list) return;
-
+  const list = $("#shared-lessons-list"); if (!list) return;
   const q = ($("#shared-lessons-search")?.value || "").trim().toLowerCase();
-  const filtered = state.sharedLessons.filter(
-    (l) =>
-      matchesConcerned(l.meta) &&
-      (!q || `${l.title || l.plan?.title || ""} ${l.unitLabel || ""} ${l.authorName || ""}`.toLowerCase().includes(q))
-  );
-
-  list.innerHTML = filtered.length
-    ? ""
-    : `<p class="muted">No shared Micro/Unit Plans match your Class &amp; Subject.</p>`;
-
+  const filtered = state.sharedLessons.filter((l) => matchesConcerned(l.meta) && (!q || `${l.title || l.plan?.title || ""} ${l.unitLabel || ""} ${l.authorName || ""}`.toLowerCase().includes(q)));
+  list.innerHTML = filtered.length ? "" : `<p class="muted">No shared Micro/Unit Plans match your Class &amp; Subject.</p>`;
   filtered.forEach((item) => {
-    const title = item.isUnitPlan ? item.title : `${item.meta?.dayLabel || "Lesson"}: ${item.plan?.title || ""}`;
-    const docId = item._docId || item.id;
-    const el = document.createElement("div");
-    el.className = "library-item";
-
+    const title = item.isUnitPlan ? item.title : `${item.meta?.dayLabel || "Lesson"}: ${item.plan?.title || ""}`, docId = item._docId || item.id;
+    const el = document.createElement("div"); el.className = "library-item";
     el.innerHTML = `
-      <div>
-        <span class="${item.isUnitPlan ? "tangerine-badge" : "green-badge"}">${item.isUnitPlan ? "Unit Plan" : "Micro Plan"}</span>
-        ${item.isPublic ? `<span class="green-badge" style="margin-left:4px">🌐 Public</span>` : ""}
-        <strong style="margin-left:6px">${escapeHtml(title)}</strong>
-        <div class="muted mt-sm">
-          Class ${escapeHtml(item.meta?.classLevel || "?")} • ${escapeHtml(item.meta?.subject || "")} • By ${escapeHtml(item.authorName || "Teacher")}
-        </div>
-      </div>
-      <div class="library-item-actions">
-        <button type="button" class="btn btn-primary btn-sm open-btn">Open</button>
-        <button type="button" class="btn btn-outline btn-sm print-shared-btn" title="Print A4 Portrait">🖨️ Print</button>
-        ${state.isAdmin ? `<button type="button" class="btn btn-danger btn-sm admin-del-btn" title="Delete">🗑️</button>` : ""}
-      </div>`;
-
+      <div><span class="${item.isUnitPlan ? "tangerine-badge" : "green-badge"}">${item.isUnitPlan ? "Unit Plan" : "Micro Plan"}</span>
+      ${item.isPublic ? `<span class="green-badge" style="margin-left:4px">🌐 Public</span>` : ""}
+      <strong style="margin-left:6px">${escapeHtml(title)}</strong><div class="muted mt-sm">Class ${escapeHtml(item.meta?.classLevel || "?")} • ${escapeHtml(item.meta?.subject || "")} • By ${escapeHtml(item.authorName || "Teacher")}</div></div>
+      <div class="library-item-actions"><button type="button" class="btn btn-primary btn-sm open-btn">Open</button>
+      <button type="button" class="btn btn-outline btn-sm print-shared-btn" title="Print A4 Portrait">🖨️ Print</button>
+      ${state.isAdmin ? `<button type="button" class="btn btn-danger btn-sm admin-del-btn" title="Delete">🗑️</button>` : ""}</div>`;
     el.querySelector(".open-btn").addEventListener("click", () => {
-      if (item.isUnitPlan) {
-        renderCombinedUnitPlan(item, true);
-      } else {
-        state.mpUnitPlans = [{ ...item, wasSubmittedOrShared: true }];
-        renderMicroPlansWorkspace();
-      }
+      if (item.isUnitPlan) renderCombinedUnitPlan(item, true);
+      else { state.mpUnitPlans = [{ ...item, wasSubmittedOrShared: true }]; renderMicroPlansWorkspace(); }
     });
-
-    el.querySelector(".print-shared-btn").addEventListener("click", () =>
-      printPublicOrShowcaseItemA4({
-        kind: "lesson",
-        kindLabel: item.isUnitPlan ? "Combined Unit Plan" : "Micro Lesson Plan",
-        title,
-        meta: item.meta || {},
-        unitLabel: item.unitLabel || "",
-        raw: item
-      })
-    );
-
-    const delBtn = el.querySelector(".admin-del-btn");
-    if (delBtn) {
-      delBtn.addEventListener("click", () => adminDeleteSharedItem("shared_lessons", docId));
-    }
-
+    el.querySelector(".print-shared-btn").addEventListener("click", () => printPublicOrShowcaseItemA4({ kind: "lesson", kindLabel: item.isUnitPlan ? "Combined Unit Plan" : "Micro Lesson Plan", title, meta: item.meta || {}, unitLabel: item.unitLabel || "", raw: item }));
+    const d = el.querySelector(".admin-del-btn"); if (d) d.addEventListener("click", () => adminDeleteSharedItem("shared_lessons", docId));
     list.appendChild(el);
   });
 }
 
-// ==================== PDF & IMAGE TEXTBOOK EXTRACTOR ====================
+// ==================== LEVEL 6: TEXTBOOKS & CO EXTRACTOR ====================
+const TEXTBOOK_TOC_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    detected_title: { type: "STRING" },
+    units: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: { unit_number: { type: "STRING" }, unit_title: { type: "STRING" }, from_page: { type: "INTEGER" }, to_page: { type: "INTEGER" } },
+        required: ["unit_number", "unit_title", "from_page", "to_page"]
+      }
+    }
+  },
+  required: ["detected_title", "units"]
+};
+
+const TEXTBOOK_L6_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    book_summary: { type: "STRING" },
+    introduction_welcome: {
+      type: "OBJECT",
+      properties: { heading: { type: "STRING" }, welcome_message: { type: "STRING" }, highlights: { type: "ARRAY", items: { type: "STRING" } } },
+      required: ["heading", "welcome_message", "highlights"]
+    },
+    units: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          unit_number: { type: "STRING" }, unit_title: { type: "STRING" }, from_page: { type: "INTEGER" }, to_page: { type: "INTEGER" },
+          summary: { type: "STRING" }, key_concepts: { type: "ARRAY", items: { type: "STRING" } },
+          los: { type: "ARRAY", items: { type: "STRING" } }, cos: { type: "ARRAY", items: { type: "STRING" } }
+        },
+        required: ["unit_number", "unit_title", "from_page", "to_page", "summary", "key_concepts", "los", "cos"]
+      }
+    }
+  },
+  required: ["book_summary", "introduction_welcome", "units"]
+};
+
 async function compressImageFileToPart(file, maxWidth = 1150) {
   return new Promise((resolve, reject) => {
     const img = new Image(), url = URL.createObjectURL(file);
@@ -2072,7 +2069,7 @@ async function compressImageFileToPart(file, maxWidth = 1150) {
 async function renderPdfPagesToImages(pdf, startPage, endPage, statusEl) {
   const parts = [];
   for (let p = startPage; p <= endPage; p++) {
-    statusEl.textContent = `Converting scanned page ${p} of ${endPage} for Vision AI...`;
+    if (statusEl) statusEl.textContent = `Converting PDF page ${p} of ${endPage}...`;
     const page = await pdf.getPage(p), vp = page.getViewport({ scale: 1.35 }), canvas = document.createElement("canvas");
     canvas.width = vp.width; canvas.height = vp.height;
     await page.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
@@ -2081,98 +2078,389 @@ async function renderPdfPagesToImages(pdf, startPage, endPage, statusEl) {
   return parts;
 }
 
-function findBestUnitPageIndex(pagesText, unitQuery) {
-  const q = unitQuery.trim().toLowerCase(), numMatch = q.match(/\d+/), romans = ["", "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii"], candidates = [q];
-  if (numMatch) {
-    const n = Number(numMatch[0]), rom = romans[n] || "";
-    candidates.push(`unit ${n}`, `unit-${n}`, `unit:${n}`, `chapter ${n}`, `chapter-${n}`, `lesson ${n}`, `module ${n}`, `യൂണിറ്റ് ${n}`, `അധ്യായം ${n}`);
-    if (rom) candidates.push(`unit ${rom}`, `unit-${rom}`, `chapter ${rom}`, `part ${rom}`);
+async function handlePdfFileSelected(file) {
+  const upBox = $("#tb-upload-success"), errEl = $("#tb-error");
+  errEl.classList.add("hidden"); upBox.classList.remove("hidden");
+  upBox.textContent = `Loading "${file.name}"...`;
+
+  state.tbUnitsConfirmed = false;
+  state.tbDetectedUnits = [];
+  $("#tb-step4-wrap")?.classList.add("hidden");
+
+  try {
+    const pdfjsLib = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.8.69/build/pdf.min.mjs");
+    pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.8.69/build/pdf.worker.min.mjs";
+    const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+    const metaInfo = await pdf.getMetadata().catch(() => null);
+    const metaTitle = (metaInfo?.info?.Title || "").trim();
+
+    const pagesText = []; let totalChars = 0;
+    const maxRead = Math.min(pdf.numPages, 160);
+    for (let p = 1; p <= maxRead; p++) {
+      upBox.textContent = `Reading PDF page ${p} / ${pdf.numPages}...`;
+      const tc = await (await pdf.getPage(p)).getTextContent();
+      const str = tc.items.map((it) => it.str).join(" ");
+      if (p <= 15) totalChars += str.replace(/\s+/g, "").length;
+      pagesText.push({ page: p, text: str });
+    }
+
+    const isScanned = totalChars < 300;
+    state.tbLoadedPdf = { file, pdf, numPages: pdf.numPages, pagesText, isScanned, metaTitle };
+    upBox.textContent = `✅ Successful Uploading: ${file.name} (${pdf.numPages} PDF pages${isScanned ? " • Scanned/Vision mode" : ""})`;
+    await detectTitleAndUnitsFromPdf();
+  } catch (err) {
+    upBox.classList.add("hidden");
+    errEl.textContent = `PDF upload error: ${err.message}`;
+    errEl.classList.remove("hidden");
   }
-  const matchesPage = (raw) => { const norm = raw.toLowerCase().replace(/\s+/g, " "), compact = norm.replace(/\s+/g, ""); return candidates.some((c) => norm.includes(c) || compact.includes(c.replace(/\s+/g, ""))); };
-  const bodyIdx = pagesText.findIndex((pt, idx) => idx >= 4 && matchesPage(pt.text));
-  return bodyIdx >= 0 ? bodyIdx : pagesText.findIndex((pt) => matchesPage(pt.text));
 }
 
-async function extractPartsFromPdf(file, pdfMode, pageRangeStr, unitQuery, statusEl) {
-  statusEl.textContent = "Loading PDF reader...";
-  const pdfjsLib = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.8.69/build/pdf.min.mjs");
-  pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.8.69/build/pdf.worker.min.mjs";
-  const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
-  if (pdfMode === "unit" && unitQuery) {
-    statusEl.textContent = `Scanning PDF for "${unitQuery}" (${pdf.numPages} pages)...`;
-    const maxScan = Math.min(pdf.numPages, 120), pagesText = []; let totalChars = 0;
-    for (let p = 1; p <= maxScan; p++) {
-      const tc = await (await pdf.getPage(p)).getTextContent(), str = tc.items.map((it) => it.str).join(" ");
-      totalChars += str.replace(/\s+/g, "").length; pagesText.push({ page: p, text: str });
-    }
-    if (totalChars < 300) return renderPdfPagesToImages(pdf, 1, Math.min(pdf.numPages, 10), statusEl);
-    const idx = findBestUnitPageIndex(pagesText, unitQuery);
-    if (idx >= 0) {
-      const combined = pagesText.slice(idx, Math.min(pagesText.length, idx + 18)).map((s) => `\n--- Page ${s.page} ---\n${s.text}`).join("");
-      if (combined.replace(/\s+/g, "").length > 150) return [{ text: combined.slice(0, 120000) }];
-    }
-    if (pdf.numPages <= 25) return [{ text: pagesText.map((s) => `\n--- Page ${s.page} ---\n${s.text}`).join("").slice(0, 120000) }];
-    throw new Error(`Could not find "${unitQuery}" in this ${pdf.numPages}-page PDF. Try typing the Chapter Title word or switch to PDF Page Range.`);
-  }
-  const m = String(pageRangeStr || "").trim().match(/^(\d+)\s*-\s*(\d+)$/);
-  const start = m ? Math.max(1, Number(m[1])) : 1, end = m ? Math.min(pdf.numPages, Math.max(start, Number(m[2])), start + 24) : Math.min(pdf.numPages, 20);
-  statusEl.textContent = `Reading PDF pages ${start}-${end}...`;
-  let fullText = "";
-  for (let p = start; p <= end; p++) { const tc = await (await pdf.getPage(p)).getTextContent(); fullText += `\n--- Page ${p} ---\n${tc.items.map((it) => it.str).join(" ")}`; }
-  if (fullText.replace(/\s+/g, "").length > 300) return [{ text: fullText.slice(0, 120000) }];
-  return renderPdfPagesToImages(pdf, start, Math.min(end, start + 9), statusEl);
+function refinePdfPageNumbersFromBody(pagesText, units, numPages) {
+  const foundStarts = units.map((u) => {
+    const titleWords = u.unit_title.toLowerCase().replace(/[^a-z0-9\u0D00-\u0D7F\s]/gi, " ").trim();
+    if (titleWords.length < 4) return u.from_page;
+    const hit = pagesText.find((pt, idx) => idx >= 4 && pt.text.toLowerCase().replace(/\s+/g, " ").includes(titleWords));
+    return hit ? hit.page : u.from_page;
+  });
+
+  return units.map((u, i) => {
+    const fromP = Math.max(1, Math.min(numPages, foundStarts[i] || u.from_page));
+    const nextStart = i + 1 < foundStarts.length ? foundStarts[i + 1] : null;
+    const toP = nextStart && nextStart > fromP ? nextStart - 1 : Math.max(fromP, Math.min(numPages, u.to_page));
+    return { ...u, from_page: fromP, to_page: toP };
+  });
 }
 
-const TEXTBOOK_SCHEMA = {
-  type: "OBJECT",
-  properties: { book_summary: { type: "STRING" }, units: { type: "ARRAY", items: { type: "OBJECT", properties: { unit_number: { type: "STRING" }, unit_title: { type: "STRING" }, summary: { type: "STRING" }, key_concepts: { type: "ARRAY", items: { type: "STRING" } }, cos: { type: "ARRAY", items: { type: "STRING" } } }, required: ["unit_number", "unit_title", "summary", "key_concepts", "cos"] } } },
-  required: ["book_summary", "units"]
-};
+async function detectTitleAndUnitsFromPdf() {
+  if (!state.tbLoadedPdf) return;
+  const { pdf, numPages, pagesText, isScanned, metaTitle, file } = state.tbLoadedPdf;
+  const statusEl = $("#tb-status"), errEl = $("#tb-error");
+  errEl.classList.add("hidden"); statusEl.classList.remove("hidden");
+  statusEl.textContent = "Detecting Book Title, Units & PDF Page Numbers...";
+
+  state.tbUnitsConfirmed = false;
+  if ($("#tb-units-verified-badge")) {
+    $("#tb-units-verified-badge").textContent = "Pending Verification";
+    $("#tb-units-verified-badge").className = "tangerine-badge";
+  }
+
+  try {
+    const hintStr = ($("#tb-toc-pages-hint")?.value || "").trim();
+    const m = hintStr.match(/^(\d+)\s*-\s*(\d+)$/);
+    const startP = m ? Math.max(1, Number(m[1])) : 1;
+    const endP = m ? Math.min(numPages, Math.max(startP, Number(m[2])), startP + 14) : Math.min(numPages, isScanned ? 8 : 14);
+
+    let parts = [];
+    if (isScanned) {
+      parts = await renderPdfPagesToImages(pdf, startP, Math.min(endP, startP + 7), statusEl);
+    } else {
+      const openingText = pagesText.slice(startP - 1, endP).map((s) => `\n--- PDF Page ${s.page} ---\n${s.text}`).join("");
+      parts = [{ text: openingText.slice(0, 60000) }];
+    }
+
+    const ctx = getActiveContext();
+    const res = await callBackend({
+      taskType: "accurate",
+      systemPrompt:
+        "Inspect the opening pages (Cover, Title Page, and Table of Contents) of this textbook PDF. " +
+        "1) Return detected_title (clean full textbook title; use metadata/filename hint only if cover text is unclear). " +
+        "2) Return ALL units/chapters found in the textbook with exact PDF page numbers (from_page to to_page, within 1.." + numPages + "). " +
+        "If the Table of Contents lists printed book page numbers, account for front-matter offset using the --- PDF Page X --- headers if visible.",
+      parts: [{ text: `File Name: ${file.name}\nPDF Metadata Title: ${metaTitle}\nTotal PDF Pages: ${numPages}\nClass: ${ctx.classLevel}\nSubject: ${ctx.subject}\nMedium: ${ctx.medium}\nDetect Book Title and list ALL Units with PDF From–To page numbers.` }, ...parts],
+      responseSchema: TEXTBOOK_TOC_SCHEMA
+    });
+
+    if (res.detected_title && $("#tb-title")) $("#tb-title").value = res.detected_title;
+
+    let units = (res.units || []).map((u) => ({
+      checked: true,
+      unit_number: String(u.unit_number || "").trim(),
+      unit_title: String(u.unit_title || "").trim(),
+      from_page: Math.max(1, Math.min(numPages, Number(u.from_page) || 1)),
+      to_page: Math.max(1, Math.min(numPages, Number(u.to_page) || numPages))
+    }));
+
+    if (!isScanned && units.length) units = refinePdfPageNumbersFromBody(pagesText, units, numPages);
+
+    state.tbDetectedUnits = units;
+    $("#tb-step4-wrap")?.classList.remove("hidden");
+    renderDetectedUnitsChecklist();
+    showToast(`Detected "${$("#tb-title")?.value}" with ${units.length} unit(s). Verify & Confirm!`);
+  } catch (err) {
+    errEl.textContent = err.message; errEl.classList.remove("hidden");
+  } finally {
+    statusEl.classList.add("hidden");
+  }
+}
+
+function renderDetectedUnitsChecklist() {
+  const box = $("#tb-detected-units-list"); if (!box) return;
+  box.innerHTML = "";
+  if (!state.tbDetectedUnits.length) {
+    box.innerHTML = `<p class="muted">No units detected. Enter TOC pages (e.g., 3-8) and click Re-Extract.</p>`;
+    return;
+  }
+
+  state.tbDetectedUnits.forEach((u) => {
+    const row = document.createElement("div");
+    row.className = "unit-verify-row";
+    row.innerHTML = `
+      <div class="unit-verify-top">
+        <input type="checkbox" class="du-cb" ${u.checked ? "checked" : ""}/>
+        <input type="text" class="inline-edit-input du-num" value="${escapeHtml(u.unit_number)}" style="width:62px" title="Unit No"/>
+        <input type="text" class="inline-edit-input du-title" value="${escapeHtml(u.unit_title)}" style="flex:1;min-width:140px" title="Unit Title"/>
+      </div>
+      <div class="unit-pages-row">
+        <span>PDF Pages:</span>
+        <input type="number" class="du-from" min="1" max="${state.tbLoadedPdf?.numPages || 999}" value="${u.from_page}" title="From PDF Page"/>
+        <span>to</span>
+        <input type="number" class="du-to" min="1" max="${state.tbLoadedPdf?.numPages || 999}" value="${u.to_page}" title="To PDF Page"/>
+        <button type="button" class="btn btn-outline btn-sm du-peek-btn" title="Preview PDF Page">👁️ Peek</button>
+      </div>
+      <div class="pdf-peek-box hidden"></div>`;
+
+    const unconfirm = () => {
+      state.tbUnitsConfirmed = false;
+      if ($("#tb-units-verified-badge")) {
+        $("#tb-units-verified-badge").textContent = "Pending Verification";
+        $("#tb-units-verified-badge").className = "tangerine-badge";
+      }
+    };
+
+    row.querySelector(".du-cb").addEventListener("change", (e) => { u.checked = e.target.checked; unconfirm(); });
+    row.querySelector(".du-num").addEventListener("input", (e) => { u.unit_number = e.target.value; unconfirm(); });
+    row.querySelector(".du-title").addEventListener("input", (e) => { u.unit_title = e.target.value; unconfirm(); });
+    row.querySelector(".du-from").addEventListener("input", (e) => { u.from_page = Number(e.target.value) || 1; unconfirm(); });
+    row.querySelector(".du-to").addEventListener("input", (e) => { u.to_page = Number(e.target.value) || u.from_page; unconfirm(); });
+
+    row.querySelector(".du-peek-btn").addEventListener("click", async () => {
+      const peekBox = row.querySelector(".pdf-peek-box");
+      if (!peekBox.classList.contains("hidden")) { peekBox.classList.add("hidden"); return; }
+      if (!state.tbLoadedPdf?.pdf) return;
+      const pNum = Math.max(1, Math.min(state.tbLoadedPdf.numPages, Number(row.querySelector(".du-from").value) || 1));
+      peekBox.classList.remove("hidden");
+      peekBox.innerHTML = `<small class="muted">Rendering PDF Page ${pNum}...</small>`;
+      const page = await state.tbLoadedPdf.pdf.getPage(pNum);
+      const vp = page.getViewport({ scale: 0.7 });
+      const canvas = document.createElement("canvas");
+      canvas.width = vp.width; canvas.height = vp.height;
+      await page.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
+      peekBox.innerHTML = `<div class="muted mb-sm">PDF Page ${pNum}</div>`;
+      peekBox.appendChild(canvas);
+    });
+
+    box.appendChild(row);
+  });
+}
 
 async function handleTextbookSubmit(e) {
   e.preventDefault();
-  const statusEl = $("#tb-status"), errEl = $("#tb-error"); statusEl.classList.add("hidden"); errEl.classList.add("hidden");
-  const ctx = getActiveContext(), sourceType = $("#tb-source-type").value, pdfMode = $("#tb-pdf-mode").value;
-  const title = $("#tb-title").value.trim(), extraNotes = $("#tb-notes").value.trim(), unitQuery = $("#tb-pdf-unit-query").value.trim();
+  const statusEl = $("#tb-status"), errEl = $("#tb-error");
+  statusEl.classList.add("hidden"); errEl.classList.add("hidden");
+  const ctx = getActiveContext(), sourceType = $("#tb-source-type").value;
+  const title = $("#tb-title").value.trim(), extraNotes = $("#tb-notes").value.trim();
   const btn = $("#tb-submit-btn"); btn.disabled = true;
+
   try {
-    statusEl.classList.remove("hidden"); let parts = [];
+    statusEl.classList.remove("hidden");
+    let parts = [], selectedUnitSummary = "";
+
     if (sourceType === "pdf") {
-      const file = $("#tb-pdf-file").files[0]; if (!file) throw new Error("Select a PDF file.");
-      parts = await extractPartsFromPdf(file, pdfMode, $("#tb-pdf-pages").value, unitQuery, statusEl);
+      if (!state.tbLoadedPdf) throw new Error("Please select and upload a PDF file first.");
+      if (!state.tbUnitsConfirmed) throw new Error("Please verify and click 'Confirm Selected Units & PDF Page Numbers' first.");
+      const picked = state.tbDetectedUnits.filter((u) => u.checked);
+      if (!picked.length) throw new Error("Select at least one Unit to extract.");
+
+      const { pdf, pagesText, isScanned, numPages } = state.tbLoadedPdf;
+      const firstFrom = Math.min(...picked.map((u) => u.from_page));
+      const introEnd = Math.max(1, Math.min(firstFrom - 1, 6));
+
+      if (isScanned) {
+        statusEl.textContent = "Converting Introduction & selected unit pages for Vision AI...";
+        const introImgs = await renderPdfPagesToImages(pdf, 1, Math.min(introEnd, 3), statusEl);
+        parts.push({ text: "INTRODUCTION / WELCOME PAGES:" }, ...introImgs);
+        for (const u of picked) {
+          const endCap = Math.min(u.to_page, u.from_page + 6, numPages);
+          const uImgs = await renderPdfPagesToImages(pdf, u.from_page, endCap, statusEl);
+          parts.push({ text: `UNIT ${u.unit_number}: ${u.unit_title} (PDF Pages ${u.from_page}-${u.to_page}):` }, ...uImgs);
+        }
+      } else {
+        const introText = pagesText.slice(0, introEnd).map((s) => `\n--- PDF Page ${s.page} ---\n${s.text}`).join("");
+        let unitsText = "";
+        picked.forEach((u) => {
+          const slice = pagesText.slice(u.from_page - 1, Math.min(numPages, u.to_page));
+          unitsText += `\n=== UNIT ${u.unit_number}: ${u.unit_title} (PDF Pages ${u.from_page}-${u.to_page}) ===\n` +
+            slice.map((s) => `\n--- PDF Page ${s.page} ---\n${s.text}`).join("");
+        });
+        parts = [{ text: `INTRODUCTION / WELCOME PAGES:\n${introText.slice(0, 18000)}\n\nSELECTED UNITS CONTENT:\n${unitsText.slice(0, 110000)}` }];
+      }
+      selectedUnitSummary = picked.map((u) => `Unit ${u.unit_number}: ${u.unit_title} (PDF Pages ${u.from_page}-${u.to_page})`).join("\n");
     } else {
-      const files = Array.from($("#tb-images-files").files || []).slice(0, 10); if (!files.length) throw new Error("Select textbook images.");
-      statusEl.textContent = `Compressing ${files.length} image(s)...`; parts = await Promise.all(files.map((f) => compressImageFileToPart(f)));
+      const files = Array.from($("#tb-images-files").files || []).slice(0, 10);
+      if (!files.length) throw new Error("Select textbook images.");
+      statusEl.textContent = `Compressing ${files.length} image(s)...`;
+      parts = await Promise.all(files.map((f) => compressImageFileToPart(f)));
     }
-    const unitFocusRule = sourceType === "pdf" && pdfMode === "unit" && unitQuery
-      ? `Target Concerned Unit: "${unitQuery}". Focus strictly on extracting ONLY "${unitQuery}" (do not include unrelated adjacent units) and extract ALL of its LOs & COs clearly.`
-      : "Extract EVERY Unit/Chapter found in the uploaded pages and ALL of its LOs & COs clearly.";
-    statusEl.textContent = "Extracting Units & all COs...";
+
+    statusEl.textContent = "Extracting Introduction / Welcome Page, Units, LOs & COs...";
     const extracted = await callBackend({
       taskType: "accurate",
-      systemPrompt: `You are an expert SCERT/NCERT curriculum analyzer. ${unitFocusRule} Provide a thorough unit summary, key_concepts, and all specific measurable COs/LOs (e.g. 'CO1: ...').`,
-      parts: [{ text: `Title: ${title}\nClass: ${ctx.classLevel}\nSubject: ${ctx.subject}\nMedium: ${ctx.medium}\n${sourceType === "pdf" && pdfMode === "unit" && unitQuery ? `Concerned Unit Selected: ${unitQuery}\n` : ""}${extraNotes ? `Extra Syllabus Notes: ${extraNotes}\n` : ""}Extract the concerned Unit(s) and all LOs & COs clearly.` }, ...parts],
-      responseSchema: TEXTBOOK_SCHEMA
+      systemPrompt:
+        "You are an expert SCERT/NCERT curriculum analyzer. " +
+        "1) Extract introduction_welcome (heading, welcome_message / foreword to teachers & students, and key highlights from the opening pages). " +
+        "2) For EVERY selected unit, preserve its unit_number, unit_title, from_page, to_page, write a thorough summary, key_concepts, ALL Learning Outcomes (los, prefixed like 'LO1: ...'), and ALL Concept/Course Outcomes (cos, prefixed like 'CO1: ...').",
+      parts: [{
+        text: `Title: ${title}\nClass: ${ctx.classLevel}\nSubject: ${ctx.subject}\nMedium: ${ctx.medium}\n` +
+          (selectedUnitSummary ? `Selected Units:\n${selectedUnitSummary}\n` : "") +
+          (extraNotes ? `Instructions:\n${extraNotes}\n` : "") +
+          "Extract Introduction/Welcome Page, all LOs, and all COs clearly."
+      }, ...parts],
+      responseSchema: TEXTBOOK_L6_SCHEMA
     });
-    if (!extracted.units?.length) throw new Error("No units detected.");
-    const bookRecord = {
-      id: `book_${Date.now()}`, createdAt: new Date().toISOString(), classLevel: ctx.classLevel, subject: ctx.subject, medium: ctx.medium,
-      title, sourceType: sourceType === "pdf" ? "PDF" : "Images", book_summary: extracted.book_summary || "", units: extracted.units,
+
+    if (!extracted.units?.length) throw new Error("No units extracted.");
+
+    const draftBook = {
+      id: `book_${Date.now()}`, createdAt: new Date().toISOString(),
+      classLevel: ctx.classLevel, subject: ctx.subject, medium: ctx.medium, title,
+      sourceType: sourceType === "pdf" ? "PDF" : "Images",
+      book_summary: extracted.book_summary || "",
+      introduction_welcome: extracted.introduction_welcome || { heading: "Introduction / Welcome", welcome_message: "", highlights: [] },
+      units: extracted.units, isDraft: true,
       authorId: state.user.uid, authorName: state.profile.name || state.user.email, authorSchool: state.profile.school || ""
     };
-    await setDoc(doc(db, "textbooks", bookRecord.id), bookRecord);
-    await Promise.all([loadAllSharedCollections(), loadPortalStatsAndPublicShowcase()]);
-    renderSelectedTextbook(bookRecord); showToast(`Extracted ${bookRecord.units.length} units & shared!`);
-  } catch (err) { errEl.textContent = err.message; errEl.classList.remove("hidden"); }
-  finally { statusEl.classList.add("hidden"); btn.disabled = false; }
+
+    state.tbExtractedVerified = false;
+    renderSelectedTextbook(draftBook, true);
+    showToast("Extracted! Review, Add/Modify/Delete on the right, then tick Verify to Save & Share.");
+  } catch (err) {
+    errEl.textContent = err.message; errEl.classList.remove("hidden");
+  } finally {
+    statusEl.classList.add("hidden"); btn.disabled = false;
+  }
 }
 
-function renderSelectedTextbook(book) {
+function renderSelectedTextbook(book, isEditableDraft = false) {
   state.selectedTextbook = book;
   $("#tb-detail-card")?.classList.remove("hidden");
   if ($("#tb-detail-title")) $("#tb-detail-title").textContent = `${book.title} (Class ${book.classLevel} • ${book.subject})`;
-  if ($("#tb-detail-meta")) $("#tb-detail-meta").textContent = `${book.medium} • By ${book.authorName} • ${book.units.length} Units`;
-  if ($("#tb-units-preview")) $("#tb-units-preview").innerHTML = (book.units || []).map((u) => `<div class="unit-card"><h4>Unit ${escapeHtml(u.unit_number)}: ${escapeHtml(u.unit_title)}</h4><p class="muted">${escapeHtml(u.summary)}</p>${(u.cos || []).map((co) => `<span class="co-chip">${escapeHtml(co)}</span>`).join("")}</div>`).join("");
+  if ($("#tb-detail-meta")) $("#tb-detail-meta").textContent = `${book.medium} • By ${book.authorName} • ${book.units.length} Unit(s)${book.isDraft ? " • Draft (Verify to Save/Share)" : ""}`;
+
+  const verifyCb = $("#tb-verify-checkbox");
+  if (verifyCb) {
+    verifyCb.checked = !book.isDraft && state.tbExtractedVerified;
+    if ($("#tb-save-btn")) $("#tb-save-btn").disabled = !verifyCb.checked;
+    if ($("#tb-publish-btn")) $("#tb-publish-btn").disabled = !verifyCb.checked;
+  }
+
+  const introBox = $("#tb-intro-editor-box");
+  if (introBox) {
+    const intro = book.introduction_welcome;
+    if (intro && (intro.welcome_message || intro.highlights?.length || isEditableDraft)) {
+      introBox.innerHTML = `
+        <div class="welcome-intro-card">
+          <div class="toolbar-top" style="margin-bottom:4px">
+            <h4 style="margin:0;color:var(--tangerine)">👋 ${escapeHtml(intro.heading || "Introduction / Welcome Page")}</h4>
+            <div class="action-bar">
+              <button type="button" class="icon-btn sm" id="intro-edit-btn" title="Modify Intro">✏️</button>
+              <button type="button" class="icon-btn sm" id="intro-del-btn" title="Delete Intro">🗑️</button>
+            </div>
+          </div>
+          <p style="margin:4px 0">${escapeHtml(intro.welcome_message || "")}</p>
+          ${(intro.highlights || []).length ? `<ul style="margin:4px 0;padding-left:18px">${intro.highlights.map((h) => `<li>${escapeHtml(h)}</li>`).join("")}</ul>` : ""}
+          <div id="intro-edit-form" class="hidden mt-sm">
+            <input type="text" id="intro-edit-head" class="inline-edit-input" value="${escapeHtml(intro.heading || "")}" placeholder="Heading"/>
+            <textarea id="intro-edit-msg" class="inline-edit-area mt-sm" placeholder="Welcome message...">${escapeHtml(intro.welcome_message || "")}</textarea>
+            <textarea id="intro-edit-hl" class="inline-edit-area mt-sm" placeholder="Highlights (one per line)">${escapeHtml((intro.highlights || []).join("\n"))}</textarea>
+            <button type="button" id="intro-save-btn" class="btn btn-primary btn-sm mt-sm">Save Intro</button>
+          </div>
+        </div>`;
+      introBox.querySelector("#intro-edit-btn").addEventListener("click", () => introBox.querySelector("#intro-edit-form").classList.toggle("hidden"));
+      introBox.querySelector("#intro-del-btn").addEventListener("click", () => { book.introduction_welcome = null; renderSelectedTextbook(book, isEditableDraft); });
+      introBox.querySelector("#intro-save-btn").addEventListener("click", () => {
+        book.introduction_welcome = {
+          heading: introBox.querySelector("#intro-edit-head").value.trim() || "Introduction / Welcome",
+          welcome_message: introBox.querySelector("#intro-edit-msg").value.trim(),
+          highlights: introBox.querySelector("#intro-edit-hl").value.split("\n").map((x) => x.trim()).filter(Boolean)
+        };
+        renderSelectedTextbook(book, isEditableDraft); showToast("Introduction updated!");
+      });
+    } else {
+      introBox.innerHTML = `<button type="button" id="add-intro-btn" class="btn btn-outline btn-sm">+ Add Introduction / Welcome Page</button>`;
+      introBox.querySelector("#add-intro-btn").addEventListener("click", () => {
+        book.introduction_welcome = { heading: "Introduction / Welcome", welcome_message: "Welcome to this unit.", highlights: [] };
+        renderSelectedTextbook(book, isEditableDraft);
+      });
+    }
+  }
+
+  const container = $("#tb-units-preview"); if (!container) return;
+  container.innerHTML = "";
+  (book.units || []).forEach((u, uIdx) => {
+    const uCard = document.createElement("div"); uCard.className = "unit-card";
+    const pageTag = u.from_page ? ` (PDF Pages ${u.from_page}–${u.to_page || u.from_page})` : "";
+    uCard.innerHTML = `
+      <div class="toolbar-top" style="margin-bottom:4px">
+        <h4 style="margin:0">Unit ${escapeHtml(u.unit_number)}: ${escapeHtml(u.unit_title)}${escapeHtml(pageTag)}</h4>
+        <div class="action-bar">
+          <button type="button" class="icon-btn sm u-mod-btn" title="Modify Unit">✏️</button>
+          <button type="button" class="icon-btn sm u-del-btn" title="Delete Unit">🗑️</button>
+        </div>
+      </div>
+      <p class="muted">${escapeHtml(u.summary || "")}</p>
+      <div class="u-edit-box hidden mb-sm">
+        <div class="form-grid-2">
+          <input type="text" class="inline-edit-input ue-num" value="${escapeHtml(u.unit_number)}" placeholder="Unit No"/>
+          <input type="text" class="inline-edit-input ue-title" value="${escapeHtml(u.unit_title)}" placeholder="Unit Title"/>
+        </div>
+        <textarea class="inline-edit-area ue-sum mt-sm" placeholder="Unit Summary">${escapeHtml(u.summary || "")}</textarea>
+        <button type="button" class="btn btn-primary btn-sm mt-sm ue-save-btn">Save Unit</button>
+      </div>
+      <div class="mt-sm">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <strong style="font-size:0.84rem;color:var(--green)">Learning Outcomes (LOs)</strong>
+          <button type="button" class="btn btn-outline btn-sm add-lo-btn">+ Add LO</button>
+        </div>
+        <div class="lo-rows-box"></div>
+      </div>
+      <div class="mt-sm">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <strong style="font-size:0.84rem;color:var(--tangerine)">Concept / Course Outcomes (COs)</strong>
+          <button type="button" class="btn btn-outline btn-sm add-co-btn">+ Add CO</button>
+        </div>
+        <div class="co-rows-box"></div>
+      </div>`;
+
+    uCard.querySelector(".u-mod-btn").addEventListener("click", () => uCard.querySelector(".u-edit-box").classList.toggle("hidden"));
+    uCard.querySelector(".ue-save-btn").addEventListener("click", () => {
+      u.unit_number = uCard.querySelector(".ue-num").value.trim() || u.unit_number;
+      u.unit_title = uCard.querySelector(".ue-title").value.trim() || u.unit_title;
+      u.summary = uCard.querySelector(".ue-sum").value.trim();
+      renderSelectedTextbook(book, isEditableDraft);
+    });
+    uCard.querySelector(".u-del-btn").addEventListener("click", () => {
+      if (!confirm(`Delete Unit ${u.unit_number}: ${u.unit_title}?`)) return;
+      book.units.splice(uIdx, 1); renderSelectedTextbook(book, isEditableDraft);
+    });
+
+    const renderOutcomeList = (arr, boxEl, isLo) => {
+      boxEl.innerHTML = "";
+      arr.forEach((txt, oIdx) => {
+        const r = document.createElement("div"); r.className = `outcome-edit-row ${isLo ? "is-lo" : ""}`;
+        r.innerHTML = `<span style="flex:1">${escapeHtml(txt)}</span><div class="action-bar"><button type="button" class="co-copy-btn o-edit" title="Modify">✏️</button><button type="button" class="co-copy-btn o-del" title="Delete">🗑️</button></div>`;
+        r.querySelector(".o-edit").addEventListener("click", () => { const next = prompt(`Edit ${isLo ? "LO" : "CO"}:`, txt); if (next !== null && next.trim()) { arr[oIdx] = next.trim(); renderSelectedTextbook(book, isEditableDraft); } });
+        r.querySelector(".o-del").addEventListener("click", () => { arr.splice(oIdx, 1); renderSelectedTextbook(book, isEditableDraft); });
+        boxEl.appendChild(r);
+      });
+    };
+
+    if (!u.los) u.los = []; if (!u.cos) u.cos = [];
+    renderOutcomeList(u.los, uCard.querySelector(".lo-rows-box"), true);
+    renderOutcomeList(u.cos, uCard.querySelector(".co-rows-box"), false);
+    uCard.querySelector(".add-lo-btn").addEventListener("click", () => { const v = prompt("Enter new Learning Outcome (LO):"); if (v && v.trim()) { u.los.push(v.trim()); renderSelectedTextbook(book, isEditableDraft); } });
+    uCard.querySelector(".add-co-btn").addEventListener("click", () => { const v = prompt("Enter new Concept/Course Outcome (CO):"); if (v && v.trim()) { u.cos.push(v.trim()); renderSelectedTextbook(book, isEditableDraft); } });
+    container.appendChild(uCard);
+  });
 }
 
 function renderTextbooksList() {
@@ -2186,7 +2474,7 @@ function renderTextbooksList() {
     const el = document.createElement("div"); el.className = "library-item";
     el.innerHTML = `<div><span class="green-badge">Class ${escapeHtml(b.classLevel)} • ${escapeHtml(b.subject)}</span> <strong style="margin-left:6px">${escapeHtml(b.title)}</strong><div class="muted mt-sm">${b.units.length} Units • ${totalCos} COs • By ${escapeHtml(b.authorName)}</div></div>
       <div class="library-item-actions"><button type="button" class="icon-btn sm open-btn" title="View">👁️</button><button type="button" class="icon-btn sm dl-btn" title="Download">⬇️</button>${state.isAdmin ? `<button type="button" class="icon-btn sm admin-del-btn" style="color:var(--danger)" title="Delete">🗑️</button>` : ""}</div>`;
-    el.querySelector(".open-btn").addEventListener("click", () => renderSelectedTextbook(b));
+    el.querySelector(".open-btn").addEventListener("click", () => renderSelectedTextbook(b, false));
     el.querySelector(".dl-btn").addEventListener("click", () => downloadTextbookSummary(b));
     const d = el.querySelector(".admin-del-btn"); if (d) d.addEventListener("click", () => adminDeleteSharedItem("textbooks", docId));
     list.appendChild(el);
@@ -2429,7 +2717,7 @@ function init() {
   ["#landing-theme-btn", "#desk-theme-btn", "#mob-theme-btn"].forEach((s) => { if ($(s)) $(s).textContent = ico; });
   ["#landing-theme-btn", "#desk-theme-btn", "#mob-theme-btn"].forEach((s) => $(s)?.addEventListener("click", toggleTheme));
 
-  // Initialize Firebase immediately so auth is never blocked by DOM listeners
+  // Initialize Firebase immediately
   initFirebase();
 
   $("#close-lightbox-btn")?.addEventListener("click", () => { if ($("#lightbox-content")) $("#lightbox-content").innerHTML = ""; $("#media-lightbox-modal")?.classList.add("hidden"); });
@@ -2499,32 +2787,78 @@ function init() {
   });
   $("#shared-lessons-search")?.addEventListener("input", renderSharedLessons);
 
+  // Level 6 Textbooks & CO Extractor Wiring
   const syncTbUploadUI = () => {
     if (!$("#tb-source-type")) return;
     const isPdf = $("#tb-source-type").value === "pdf";
-    $("#tb-pdf-file-wrap")?.classList.toggle("hidden", !isPdf); $("#tb-pdf-options-wrap")?.classList.toggle("hidden", !isPdf); $("#tb-images-group")?.classList.toggle("hidden", isPdf);
-  };
-  const syncTbPdfModeUI = () => {
-    if (!$("#tb-pdf-mode")) return;
-    const isUnit = $("#tb-pdf-mode").value === "unit";
-    $("#tb-unit-group")?.classList.toggle("hidden", !isUnit); $("#tb-range-group")?.classList.toggle("hidden", isUnit);
+    $("#tb-pdf-file-wrap")?.classList.toggle("hidden", !isPdf);
+    $("#tb-step4-wrap")?.classList.toggle("hidden", !isPdf || !state.tbDetectedUnits.length);
+    $("#tb-images-group")?.classList.toggle("hidden", isPdf);
   };
   $("#tb-source-type")?.addEventListener("change", syncTbUploadUI);
-  $("#tb-pdf-mode")?.addEventListener("change", syncTbPdfModeUI);
-  syncTbUploadUI(); syncTbPdfModeUI();
+  syncTbUploadUI();
+
+  $("#tb-pdf-file")?.addEventListener("change", (e) => {
+    const file = e.target.files?.[0];
+    if (file) handlePdfFileSelected(file);
+  });
+
+  $("#tb-reextract-units-btn")?.addEventListener("click", detectTitleAndUnitsFromPdf);
+
+  $("#tb-confirm-units-btn")?.addEventListener("click", () => {
+    const checked = state.tbDetectedUnits.filter((u) => u.checked);
+    if (!checked.length) { showToast("Select at least one Unit."); return; }
+    state.tbUnitsConfirmed = true;
+    if ($("#tb-units-verified-badge")) {
+      $("#tb-units-verified-badge").textContent = `✓ Confirmed (${checked.length} Unit${checked.length === 1 ? "" : "s"})`;
+      $("#tb-units-verified-badge").className = "green-badge";
+    }
+    showToast("Units & PDF page numbers confirmed! Click Extract below.");
+  });
 
   $$(".tb-note-chip").forEach((chip) => {
     chip.addEventListener("click", () => {
-      const baseNote = (chip.dataset.note || "").replace(/from this unit\.?$/i, "").replace(/\.$/, "").trim(), unitVal = $("#tb-pdf-unit-query")?.value.trim() || "";
-      const fullNote = `${baseNote} ${unitVal ? `from the concerned unit (${unitVal}).` : "from the concerned unit."}`, area = $("#tb-notes");
-      if (area) area.value = area.value.trim() ? `${area.value.trim()}\n${fullNote}` : fullNote; chip.classList.add("active");
+      const note = (chip.dataset.note || "").trim();
+      const area = $("#tb-notes");
+      if (area) area.value = area.value.trim() ? `${area.value.trim()}\n${note}` : note;
+      chip.classList.add("active");
     });
+  });
+
+  $("#tb-verify-checkbox")?.addEventListener("change", () => {
+    const ok = $("#tb-verify-checkbox").checked;
+    state.tbExtractedVerified = ok;
+    if ($("#tb-save-btn")) $("#tb-save-btn").disabled = !ok;
+    if ($("#tb-publish-btn")) $("#tb-publish-btn").disabled = !ok;
+  });
+
+  $("#tb-add-unit-btn")?.addEventListener("click", () => {
+    if (!state.selectedTextbook) return;
+    const uNum = prompt("Unit Number (e.g., 4):") || String((state.selectedTextbook.units?.length || 0) + 1);
+    const uTitle = prompt("Unit Title:");
+    if (!uTitle || !uTitle.trim()) return;
+    state.selectedTextbook.units.push({ unit_number: uNum.trim(), unit_title: uTitle.trim(), summary: "", key_concepts: [], los: [], cos: [] });
+    renderSelectedTextbook(state.selectedTextbook, true);
   });
 
   $("#tb-form")?.addEventListener("submit", handleTextbookSubmit);
   $("#tb-search")?.addEventListener("input", renderTextbooksList);
   $("#tb-download-btn")?.addEventListener("click", () => state.selectedTextbook && downloadTextbookSummary(state.selectedTextbook));
-  $("#tb-save-btn")?.addEventListener("click", () => state.selectedTextbook && saveToPersonalLibrary("textbook", state.selectedTextbook.title, state.selectedTextbook));
+  $("#tb-save-btn")?.addEventListener("click", () => {
+    if (!state.selectedTextbook) return;
+    const clean = { ...state.selectedTextbook, isDraft: false };
+    saveToPersonalLibrary("textbook", clean.title, clean);
+  });
+  $("#tb-publish-btn")?.addEventListener("click", async () => {
+    if (!state.selectedTextbook) return;
+    const toPublish = { ...state.selectedTextbook, isDraft: false, isPublic: true };
+    await setDoc(doc(db, "textbooks", toPublish.id), toPublish);
+    state.selectedTextbook = toPublish;
+    await Promise.all([loadAllSharedCollections(), loadPortalStatsAndPublicShowcase()]);
+    renderSelectedTextbook(toPublish, false);
+    showToast("Textbook & COs verified and shared to all users!");
+  });
+
   $("#tb-use-lesson-btn")?.addEventListener("click", () => { if (state.selectedTextbook) { $("#mp-book-select").value = state.selectedTextbook.id; populateMicroPlanUnits(); switchTab("lesson"); } });
   $("#tb-use-activity-btn")?.addEventListener("click", () => { if (state.selectedTextbook) { $("#act-book-select").value = state.selectedTextbook.id; renderUnitAndCoPicker("act", state.selectedTextbook.id); switchTab("activity"); } });
   $("#tb-use-exam-btn")?.addEventListener("click", () => { if (state.selectedTextbook) { $("#exam-book-select").value = state.selectedTextbook.id; renderUnitAndCoPicker("exam", state.selectedTextbook.id); switchTab("exam"); } });
