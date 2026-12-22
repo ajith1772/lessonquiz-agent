@@ -389,53 +389,41 @@
               <div id="mp-co-group" class="field mt-sm hidden">
                 <label>Select CO(s) <span class="muted">(Tip: Start with 1 CO for best depth)</span></label>
                 <div id="mp-co-list" class="co-checklist"></div>
-                <small class="muted">Completed COs hide automatically after generation.</small>
+                <small class="muted">Already generated &amp; saved COs are hidden automatically.</small>
               </div>
 
               <div class="form-grid-2 mt-sm">
-                <div class="field"><label for="lesson-day">Day / Session Label</label><input id="lesson-day" type="text" value="Day 1" required /></div>
-                <div class="field"><label for="lesson-duration">Minutes</label><input id="lesson-duration" type="number" min="20" max="120" value="40" required /></div>
+                <div class="field">
+                  <label for="lesson-day">Day / Session Label <span class="muted">(Auto CO)</span></label>
+                  <input id="lesson-day" type="text" value="Day 1" required />
+                </div>
+                <div class="field">
+                  <label for="lesson-duration">Minutes</label>
+                  <input id="lesson-duration" type="number" min="20" max="120" value="40" required />
+                </div>
               </div>
 
               <div class="field mt-sm">
-                <label for="lesson-manual-topic">Day Focus / Topic</label>
-                <input id="lesson-manual-topic" type="text" placeholder="Type focus or tap a CO suggestion below..." />
-                <div id="mp-topic-suggestions" class="chip-select-list mt-sm"></div>
+                <label for="lesson-manual-topic">Day Focus / Topic <span class="muted">(Type or tap suggestion)</span></label>
+                <input id="lesson-manual-topic" type="text" placeholder="Auto-filled from selected CO..." />
+                <div id="mp-topic-suggestions" class="suggestions-left mt-sm"></div>
               </div>
 
               <div class="field mt-sm">
-                <label>Classroom Resources</label>
+                <label>Classroom Resources &amp; Content Ideas</label>
                 <div class="checkbox-group">
-                  <label class="checkbox-pill"><input type="checkbox" name="lesson-resource" value="Blackboard" checked /> Blackboard</label>
-                  <label class="checkbox-pill"><input type="checkbox" name="lesson-resource" value="Projector" /> Projector</label>
-                  <label class="checkbox-pill"><input type="checkbox" name="lesson-resource" value="Charts" /> Charts</label>
-                  <label class="checkbox-pill"><input type="checkbox" name="lesson-resource" value="Lab Kit" /> Lab Kit</label>
+                  <label class="checkbox-pill"><input type="checkbox" name="lesson-resource" value="Blackboard / Chalk" checked /> Blackboard</label>
+                  <label class="checkbox-pill"><input type="checkbox" name="lesson-resource" value="Projector / Smartboard" /> Projector</label>
+                  <label class="checkbox-pill"><input type="checkbox" name="lesson-resource" value="Charts / Flashcards" /> Charts</label>
+                  <label class="checkbox-pill"><input type="checkbox" name="lesson-resource" value="Science Lab / Model Kit" /> Lab / Model Kit</label>
+                  <label class="checkbox-pill"><input type="checkbox" name="lesson-resource" value="Real Specimens / Objects" /> Real Specimens</label>
+                  <label class="checkbox-pill"><input type="checkbox" name="lesson-resource" value="Labeled Diagram / Image" /> Diagram / Image</label>
+                  <label class="checkbox-pill"><input type="checkbox" name="lesson-resource" value="Short Concept Video" /> Concept Video</label>
+                  <label class="checkbox-pill"><input type="checkbox" name="lesson-resource" value="Audio Narration Clip" /> Audio Clip</label>
+                  <label class="checkbox-pill"><input type="checkbox" name="lesson-resource" value="Printed Activity Sheet" /> Activity Sheet</label>
                 </div>
-              </div>
-
-              <!-- Rich Media Insert: Image, Audio (video->audio), Video (Camera, File, YT/IG/FB Links) -->
-              <div class="media-attach-box mt-md">
-                <label style="font-size:0.84rem;font-weight:700;display:block;margin-bottom:6px">Attach Classroom Media (Optional)</label>
-                <div class="form-grid-2">
-                  <select id="mp-media-kind" aria-label="Media Type">
-                    <option value="image">🖼️ Image</option>
-                    <option value="audio">🎧 Audio (Video converts to Audio-Only)</option>
-                    <option value="video">🎬 Video (Play/Pause Only)</option>
-                  </select>
-                  <input id="mp-media-desc" type="text" placeholder="Short description (scrolls on audio player)..." />
-                </div>
-                <div class="action-bar mt-sm">
-                  <button type="button" id="mp-media-camera-btn" class="btn btn-outline btn-sm">📷 Camera</button>
-                  <button type="button" id="mp-media-file-btn" class="btn btn-outline btn-sm">📁 File</button>
-                  <button type="button" id="mp-media-link-btn" class="btn btn-outline btn-sm">🔗 Link (YT / IG / FB)</button>
-                </div>
-                <input id="mp-media-camera-input" type="file" accept="image/*,video/*" capture="environment" class="hidden" />
-                <input id="mp-media-file-input" type="file" accept="image/*,audio/*,video/*" class="hidden" />
-                <div id="mp-media-link-row" class="link-input-row hidden mt-sm">
-                  <input id="mp-media-link-input" type="url" placeholder="Paste YouTube, Instagram, Facebook, or direct media URL..." />
-                  <button type="button" id="mp-media-add-link-btn" class="btn btn-primary btn-sm">Add</button>
-                </div>
-                <div id="mp-media-queue" class="mt-sm"></div>
+                <input id="lesson-custom-resource" type="text" class="mt-sm" placeholder="Suggested content to include (or tap ideas below)..." />
+                <div id="mp-resource-suggestions" class="suggestions-left mt-sm"></div>
               </div>
 
               <div id="lesson-error" class="error-banner hidden mt-sm" role="alert"></div>
@@ -757,6 +745,8 @@
     <option value="Chapter 2"></option>
     <option value="Chapter 3"></option>
   </datalist>
+
+  <div id="print-only-sheet" class="print-only-sheet"></div>
 
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
   <script type="module" src="app.js?v=16"></script>
