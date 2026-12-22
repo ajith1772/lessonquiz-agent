@@ -998,18 +998,20 @@ const MICRO_SCHEMA = {
           teacher_activity: { type: "STRING" },
           student_activity: { type: "STRING" },
           expected_response: { type: "STRING" },
-          blackboard_or_tlm: { type: "STRING" },
+          blackboard_work: { type: "STRING" },
+          tlm_used: { type: "STRING" },
           ai_image_prompt: { type: "STRING" },
           ai_video_prompt: { type: "STRING" },
           youtube_search_query: { type: "STRING" }
         },
         required: [
           "step_title", "duration_mins", "teacher_activity", "student_activity",
-          "expected_response", "blackboard_or_tlm", "ai_image_prompt", "ai_video_prompt", "youtube_search_query"
+          "expected_response", "blackboard_work", "tlm_used",
+          "ai_image_prompt", "ai_video_prompt", "youtube_search_query"
         ]
       }
     },
-    cwsn_support: { type: "STRING" },
+    cwsn_support: { type: "ARRAY", items: { type: "STRING" } },
     exit_ticket: { type: "ARRAY", items: { type: "OBJECT", properties: { question: { type: "STRING" }, answer: { type: "STRING" } }, required: ["question", "answer"] } },
     homework: { type: "STRING" }
   },
@@ -1025,16 +1027,43 @@ const STEP_SVG_SCHEMA = {
   required: ["diagram_title", "svg_markup"]
 };
 
+function getStepBlackboardAndTlm(step) {
+  if (step.blackboard_work !== undefined || step.tlm_used !== undefined) {
+    return {
+      bb: String(step.blackboard_work || "").trim(),
+      tlm: String(step.tlm_used || "").trim()
+    };
+  }
+  const raw = String(step.blackboard_or_tlm || "");
+  const tlmMatch = raw.match(/TLM\s*Used\s*:\s*([\s\S]*)/i);
+  if (tlmMatch) {
+    return {
+      bb: raw.slice(0, tlmMatch.index).replace(/Blackboard\s*Layout\s*:\s*/i, "").trim(),
+      tlm: tlmMatch[1].trim()
+    };
+  }
+  return { bb: raw.trim(), tlm: "" };
+}
+
+function normalizeCwsnPoints(cwsn) {
+  if (Array.isArray(cwsn)) return cwsn.map((x) => String(x || "").trim()).filter(Boolean);
+  return String(cwsn || "")
+    .split(/\n|(?<=\.)\s+/)
+    .map((x) => x.replace(/^[-•*]\s*/, "").trim())
+    .filter(Boolean);
+}
+
 async function generateStepSvgDiagram(step) {
+  const { bb, tlm } = getStepBlackboardAndTlm(step);
   const res = await callBackend({
     taskType: "accurate",
     systemPrompt:
       "You are an educational diagram illustrator. Generate a crisp, clean, self-contained SVG (<svg viewBox='0 0 800 460' xmlns='http://www.w3.org/2000/svg'>...</svg>) " +
       "expressing the exact Blackboard Layout, Venn diagram, formula, chart, or visual concept described. " +
-      "Use high-contrast readable text (font-family='sans-serif'), clean shapes, warm-white background (#ffffff), leaf-green (#2e7d32), and tangerine (#f57c00) accents. " +
+      "Use high-contrast readable text (font-family='sans-serif'), clean shapes, white background (#ffffff), leaf-green (#2e7d32), and tangerine (#f57c00) accents. " +
       "NO <script> tags, NO external images/fonts, NO overlapping text.",
     parts: [{
-      text: `Step: ${step.step_title}\nBlackboard & TLM Details: ${step.blackboard_or_tlm}\nImage Prompt: ${step.ai_image_prompt}`
+      text: `Step: ${step.step_title}\nBlackboard Layout: ${bb}\nTLM Used: ${tlm}\nImage Prompt: ${step.ai_image_prompt}`
     }],
     responseSchema: STEP_SVG_SCHEMA
   });
@@ -1063,11 +1092,12 @@ async function generateMicroPlanForParams({ book, unit, selectedCos, dayLabel, d
       "Create a deeply pedagogical Micro Lesson Plan & Teaching Manual for the selected CO(s). " +
       "For each teaching_manual_step include:\n" +
       "1) teacher_activity, student_activity, and expected_response.\n" +
-      "2) blackboard_or_tlm containing BOTH 'Blackboard Layout:' (exact columns, Venn diagrams, formulas, tables) AND 'TLM Used:' (visual animation, flashcards, specimens).\n" +
-      "3) ai_image_prompt: a detailed prompt starting with 'Generate an educational diagram/image showing...' expressing the exact Blackboard Layout & concept of this step.\n" +
-      "4) ai_video_prompt: a detailed prompt starting with 'Create a 2-min visual animation video explaining...' expressing the exact TLM animation & visual scenes of this step.\n" +
-      "5) youtube_search_query: a concise, accurate YouTube search phrase to find a matching classroom video for this step.\n" +
-      "Also provide practical cwsn_support exclusively for CWSN & backward learners.",
+      "2) blackboard_work: exact Blackboard Layout (columns, Venn diagrams, formulas, tables, key terms).\n" +
+      "3) tlm_used: exact TLM Used (visual animation, flashcards, specimens, models).\n" +
+      "4) ai_image_prompt: detailed prompt starting with 'Generate an educational diagram/image showing...' expressing the exact Blackboard Layout & concept.\n" +
+      "5) ai_video_prompt: detailed prompt starting with 'Create a 2-min visual animation video explaining...' expressing the exact TLM animation & visual scenes.\n" +
+      "6) youtube_search_query: concise YouTube search phrase for this step.\n" +
+      "For cwsn_support, return an array of 4 to 6 short, simple, point-wise directions (one clear practical action per item) exclusively for CWSN & backward learners.",
     parts: [{
       text: `Class: ${ctx.classLevel}\nSubject: ${ctx.subject}\nMedium: ${ctx.medium}\nDay: ${dayLabel}\nDuration: ${duration} mins\nResources & Content: ${resources}\nTopic: ${focusTopic}\n` +
         (unit ? `\nUnit ${unit.unit_number} (${unit.unit_title}): ${unit.summary}\nTarget CO(s):\n${selectedCos.join("\n")}` : "")
@@ -1080,6 +1110,8 @@ async function generateMicroPlanForParams({ book, unit, selectedCos, dayLabel, d
   return {
     id: `mp_${Date.now()}`,
     createdAt: new Date().toISOString(),
+    isSavedOrShared: false,
+    _isEditing: false,
     meta: { ...ctx, dayLabel, duration, resources, topic: focusTopic, bookId: book?.id || "", bookTitle: book?.title || "" },
     unitLabel: unit ? `Unit ${unit.unit_number}: ${unit.unit_title}` : "",
     selectedCos,
@@ -1124,7 +1156,7 @@ async function handleMicroPlanSubmit(e) {
     $("#lesson-custom-resource").value = "";
     populateMicroPlanCos();
     renderMicroPlansWorkspace();
-    showToast("Micro Plan ready with step-wise Image, Video & YouTube guides!");
+    showToast("Micro Plan ready!");
   } catch (err) {
     errBox.textContent = err.message; errBox.classList.remove("hidden");
   } finally {
@@ -1132,158 +1164,229 @@ async function handleMicroPlanSubmit(e) {
   }
 }
 
+// Hides Content Creation Guide & strips local-only blob URLs when Saving or Sharing
 function serializeMediaForCloud(mp) {
   const clone = JSON.parse(JSON.stringify(mp));
-  clone.plan.teaching_manual_steps = (clone.plan.teaching_manual_steps || []).map((s) => ({
-    ...s,
-    media: (s.media || []).map((m) => (m.isLocalFile ? { ...m, src: "" } : m))
-  }));
+  delete clone._isEditing;
+  clone.isSavedOrShared = true;
+  clone.plan.teaching_manual_steps = (clone.plan.teaching_manual_steps || []).map((s) => {
+    const copy = { ...s };
+    delete copy.ai_image_prompt;
+    delete copy.ai_video_prompt;
+    delete copy.youtube_search_query;
+    copy.media = (s.media || []).map((m) => (m.isLocalFile ? { ...m, src: "" } : m));
+    return copy;
+  });
   return clone;
 }
 
 function renderMicroPlanHtml(mp, idx, withActions = true) {
   const { meta, plan } = mp;
-  const stepsHtml = (plan.teaching_manual_steps || []).map((s, sIdx) => `
+  const isEditing = Boolean(withActions && mp._isEditing);
+  const showGuides = Boolean(withActions && !isEditing && !mp.isSavedOrShared);
+  const cwsnPoints = normalizeCwsnPoints(plan.cwsn_support);
+
+  const stepsHtml = (plan.teaching_manual_steps || []).map((s, sIdx) => {
+    const { bb, tlm } = getStepBlackboardAndTlm(s);
+    const hasGuides = s.ai_image_prompt || s.ai_video_prompt || s.youtube_search_query;
+
+    return `
     <div class="lesson-step-card" data-step-idx="${sIdx}">
-      <div class="lesson-section-header"><strong>Step ${sIdx + 1}: ${escapeHtml(s.step_title)}</strong><span class="tangerine-badge">${escapeHtml(s.duration_mins)}m</span></div>
+      <div class="lesson-section-header">
+        ${isEditing
+          ? `<input type="text" class="inline-edit-input es-title" value="${escapeHtml(s.step_title)}" style="flex:1"/>
+             <input type="number" class="inline-edit-input es-mins" value="${escapeHtml(s.duration_mins)}" style="width:84px"/>`
+          : `<strong>Step ${sIdx + 1}: ${escapeHtml(s.step_title)}</strong>
+             <span class="tangerine-badge">${escapeHtml(s.duration_mins)}m</span>`
+        }
+      </div>
+
       <div class="lesson-step-grid-3">
-        <div class="step-col-box"><strong>Teacher</strong><br/>${escapeHtml(s.teacher_activity)}</div>
-        <div class="step-col-box"><strong>Student</strong><br/>${escapeHtml(s.student_activity)}</div>
-        <div class="step-col-box"><strong>Response</strong><br/>${escapeHtml(s.expected_response || "—")}</div>
-      </div>
-
-      <div class="tlm-box">
-        <div class="tlm-box-title">📌 TLM / Blackboard Work</div>
-        <div style="white-space:pre-line">${escapeHtml(s.blackboard_or_tlm)}</div>
-        <div class="step-media-players mt-sm" id="step-players-${idx}-${sIdx}"></div>
-
-        ${withActions ? `
-        <div class="step-guide-box no-print">
-          <div class="step-guide-title">🤖 Step ${sIdx + 1} Content Creation Guide (Image / Video / YouTube)</div>
-          ${s.ai_image_prompt ? `
-          <div class="guide-row">
-            <div class="guide-row-head">
-              <strong>🖼️ AI Image / Diagram Prompt</strong>
-              <div class="action-bar">
-                <button type="button" class="btn btn-outline btn-sm copy-img-prompt-btn">📋 Copy Prompt</button>
-                <button type="button" class="btn btn-primary btn-sm gen-step-svg-btn">🎨 Generate Diagram</button>
-              </div>
-            </div>
-            <p class="guide-prompt-text">${escapeHtml(s.ai_image_prompt)}</p>
-          </div>` : ""}
-
-          ${s.ai_video_prompt ? `
-          <div class="guide-row">
-            <div class="guide-row-head">
-              <strong>🎬 AI Video Animation Prompt</strong>
-              <button type="button" class="btn btn-outline btn-sm copy-vid-prompt-btn">📋 Copy Prompt</button>
-            </div>
-            <p class="guide-prompt-text">${escapeHtml(s.ai_video_prompt)}</p>
-          </div>` : ""}
-
-          ${s.youtube_search_query ? `
-          <div class="guide-row">
-            <div class="guide-row-head">
-              <strong>▶ YouTube Search Guide</strong>
-              <a class="btn btn-outline btn-sm" href="https://www.youtube.com/results?search_query=${encodeURIComponent(s.youtube_search_query)}" target="_blank" rel="noopener noreferrer">🔍 Search YouTube</a>
-            </div>
-            <p class="guide-prompt-text">${escapeHtml(s.youtube_search_query)}</p>
-          </div>` : ""}
+        <div class="step-col-box">
+          <strong>Teacher</strong><br/>
+          ${isEditing ? `<textarea class="inline-edit-area es-teacher mt-sm">${escapeHtml(s.teacher_activity)}</textarea>` : escapeHtml(s.teacher_activity)}
         </div>
+        <div class="step-col-box">
+          <strong>Student</strong><br/>
+          ${isEditing ? `<textarea class="inline-edit-area es-student mt-sm">${escapeHtml(s.student_activity)}</textarea>` : escapeHtml(s.student_activity)}
+        </div>
+        <div class="step-col-box">
+          <strong>Response</strong><br/>
+          ${isEditing ? `<textarea class="inline-edit-area es-resp mt-sm">${escapeHtml(s.expected_response || "")}</textarea>` : escapeHtml(s.expected_response || "—")}
+        </div>
+      </div>
 
-        <div class="step-media-attach no-print">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-            <small style="font-weight:700">📎 Attach Classroom Media (Optional)</small>
-            <button type="button" class="btn btn-outline btn-sm toggle-step-media-btn">+ Media</button>
+      <!-- Neatly Separated Blackboard Work & TLM Used -->
+      <div class="tlm-bb-split">
+        <div class="bb-subbox">
+          <div class="subbox-title">🧑‍🏫 Blackboard Layout</div>
+          ${isEditing
+            ? `<textarea class="inline-edit-area es-bb">${escapeHtml(bb)}</textarea>`
+            : `<div style="white-space:pre-line">${escapeHtml(bb || "—")}</div>`}
+        </div>
+        <div class="tlm-subbox">
+          <div class="subbox-title">🧰 TLM Used</div>
+          ${isEditing
+            ? `<textarea class="inline-edit-area es-tlm">${escapeHtml(tlm)}</textarea>`
+            : `<div style="white-space:pre-line">${escapeHtml(tlm || "—")}</div>`}
+        </div>
+      </div>
+
+      <div class="step-media-players mt-sm" id="step-players-${idx}-${sIdx}"></div>
+
+      ${showGuides && hasGuides ? `
+      <div class="step-guide-box no-print">
+        <div class="step-guide-title">🤖 Step ${sIdx + 1} Content Creation Guide (Image / Video / YouTube)</div>
+        ${s.ai_image_prompt ? `
+        <div class="guide-row">
+          <div class="guide-row-head">
+            <strong>🖼️ AI Image / Diagram Prompt</strong>
+            <div class="action-bar">
+              <button type="button" class="btn btn-outline btn-sm copy-img-prompt-btn">📋 Copy Prompt</button>
+              <button type="button" class="btn btn-primary btn-sm gen-step-svg-btn">🎨 Generate Diagram</button>
+            </div>
           </div>
-          <div class="step-media-form hidden mt-sm">
-            <div class="form-grid-2">
-              <select class="sm-kind">
-                <option value="image">🖼️ Image</option>
-                <option value="audio">🎧 Audio (Video → Audio-Only)</option>
-                <option value="video">🎬 Video (Play/Pause Only)</option>
-              </select>
-              <input type="text" class="sm-desc" placeholder="Short description..." />
-            </div>
-            <div class="action-bar mt-sm">
-              <button type="button" class="btn btn-outline btn-sm sm-cam-btn">📷 Camera</button>
-              <button type="button" class="btn btn-outline btn-sm sm-file-btn">📁 File</button>
-              <button type="button" class="btn btn-outline btn-sm sm-link-btn">🔗 Link (YT/IG/FB)</button>
-            </div>
-            <input type="file" accept="image/*,video/*" capture="environment" class="sm-cam-inp hidden" />
-            <input type="file" accept="image/*,audio/*,video/*" class="sm-file-inp hidden" />
-            <div class="link-input-row sm-link-row hidden mt-sm">
-              <input type="url" class="sm-url-inp" placeholder="Paste YouTube, Instagram, Facebook, or URL..." />
-              <button type="button" class="btn btn-primary btn-sm sm-add-url-btn">Add</button>
-            </div>
-          </div>
+          <p class="guide-prompt-text">${escapeHtml(s.ai_image_prompt)}</p>
         </div>` : ""}
-      </div>
-    </div>`).join("");
 
-  const editStepsHtml = withActions ? (plan.teaching_manual_steps || []).map((s, sIdx) => `
-    <div class="edit-step-card" data-edit-step="${sIdx}">
-      <strong>Step ${sIdx + 1}</strong>
-      <div class="form-grid-2 mt-sm">
-        <div class="field"><label>Step Title</label><input type="text" class="es-title" value="${escapeHtml(s.step_title)}"/></div>
-        <div class="field"><label>Minutes</label><input type="number" class="es-mins" value="${escapeHtml(s.duration_mins)}"/></div>
-      </div>
-      <div class="field mt-sm"><label>Teacher Activity</label><textarea class="es-teacher">${escapeHtml(s.teacher_activity)}</textarea></div>
-      <div class="field mt-sm"><label>Student Activity</label><textarea class="es-student">${escapeHtml(s.student_activity)}</textarea></div>
-      <div class="field mt-sm"><label>Expected Response</label><textarea class="es-resp">${escapeHtml(s.expected_response || "")}</textarea></div>
-      <div class="field mt-sm"><label>TLM / Blackboard</label><textarea class="es-tlm">${escapeHtml(s.blackboard_or_tlm)}</textarea></div>
-    </div>`).join("") : "";
+        ${s.ai_video_prompt ? `
+        <div class="guide-row">
+          <div class="guide-row-head">
+            <strong>🎬 AI Video Animation Prompt</strong>
+            <button type="button" class="btn btn-outline btn-sm copy-vid-prompt-btn">📋 Copy Prompt</button>
+          </div>
+          <p class="guide-prompt-text">${escapeHtml(s.ai_video_prompt)}</p>
+        </div>` : ""}
+
+        ${s.youtube_search_query ? `
+        <div class="guide-row">
+          <div class="guide-row-head">
+            <strong>▶ YouTube Search Guide</strong>
+            <a class="btn btn-outline btn-sm" href="https://www.youtube.com/results?search_query=${encodeURIComponent(s.youtube_search_query)}" target="_blank" rel="noopener noreferrer">🔍 Search YouTube</a>
+          </div>
+          <p class="guide-prompt-text">${escapeHtml(s.youtube_search_query)}</p>
+        </div>` : ""}
+      </div>` : ""}
+
+      ${withActions && !isEditing ? `
+      <div class="step-media-attach no-print">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <small style="font-weight:700">📎 Attach Classroom Media (Optional)</small>
+          <button type="button" class="btn btn-outline btn-sm toggle-step-media-btn">+ Media</button>
+        </div>
+        <div class="step-media-form hidden mt-sm">
+          <div class="form-grid-2">
+            <select class="sm-kind">
+              <option value="image">🖼️ Image</option>
+              <option value="audio">🎧 Audio (Video → Audio-Only)</option>
+              <option value="video">🎬 Video (Play/Pause Only)</option>
+            </select>
+            <input type="text" class="sm-desc" placeholder="Short description..." />
+          </div>
+          <div class="action-bar mt-sm">
+            <button type="button" class="btn btn-outline btn-sm sm-cam-btn">📷 Camera</button>
+            <button type="button" class="btn btn-outline btn-sm sm-file-btn">📁 File</button>
+            <button type="button" class="btn btn-outline btn-sm sm-link-btn">🔗 Link (YT/IG/FB)</button>
+          </div>
+          <input type="file" accept="image/*,video/*" capture="environment" class="sm-cam-inp hidden" />
+          <input type="file" accept="image/*,audio/*,video/*" class="sm-file-inp hidden" />
+          <div class="link-input-row sm-link-row hidden mt-sm">
+            <input type="url" class="sm-url-inp" placeholder="Paste YouTube, Instagram, Facebook, or URL..." />
+            <button type="button" class="btn btn-primary btn-sm sm-add-url-btn">Add</button>
+          </div>
+        </div>
+      </div>` : ""}
+    </div>`;
+  }).join("");
 
   return `
     <article class="card lesson-document unit-plan-break" data-mp-index="${idx}">
       <div class="toolbar-top">
-        <div>
-          <h3>${escapeHtml(meta.dayLabel)} — ${escapeHtml(plan.title)}</h3>
-          <p class="muted">Class ${escapeHtml(meta.classLevel)} • ${escapeHtml(meta.subject)} • ${escapeHtml(meta.duration)} mins • ${escapeHtml(mp.unitLabel || "Manual")}</p>
+        <div style="flex:1;min-width:0">
+          ${isEditing
+            ? `<div class="form-grid-2">
+                 <input type="text" class="inline-edit-input mp-edit-day" value="${escapeHtml(meta.dayLabel)}" placeholder="Day Label"/>
+                 <input type="text" class="inline-edit-input mp-edit-title" value="${escapeHtml(plan.title)}" placeholder="Micro Plan Title"/>
+               </div>`
+            : `<h3>${escapeHtml(meta.dayLabel)} — ${escapeHtml(plan.title)}</h3>
+               <p class="muted">Class ${escapeHtml(meta.classLevel)} • ${escapeHtml(meta.subject)} • ${escapeHtml(meta.duration)} mins • ${escapeHtml(mp.unitLabel || "Manual")}</p>`
+          }
         </div>
         ${withActions ? `<div class="action-bar no-print">
-          <button type="button" class="icon-btn sm mp-edit-btn" title="Edit Entire Micro Plan" aria-label="Edit">✏️</button>
-          <button type="button" class="icon-btn sm mp-regen-btn" title="Regenerate" aria-label="Regenerate">🔄</button>
-          <button type="button" class="icon-btn sm mp-save-btn" title="Save" aria-label="Save">🔖</button>
-          <button type="button" class="icon-btn sm mp-share-btn" title="Share to All" aria-label="Share">🌐</button>
+          ${isEditing
+            ? `<button type="button" class="btn btn-primary btn-sm mp-save-edit-btn">💾 Save</button>
+               <button type="button" class="btn btn-outline btn-sm mp-cancel-edit-btn">✖ Cancel</button>`
+            : `<button type="button" class="icon-btn sm mp-edit-btn" title="Edit In-Place" aria-label="Edit">✏️</button>
+               <button type="button" class="icon-btn sm mp-regen-btn" title="Regenerate" aria-label="Regenerate">🔄</button>
+               <button type="button" class="icon-btn sm mp-save-btn" title="Save" aria-label="Save">🔖</button>
+               <button type="button" class="icon-btn sm mp-share-btn" title="Share to All" aria-label="Share">🌐</button>`
+          }
         </div>` : ""}
       </div>
 
-      <div class="lesson-section"><h4>Target CO(s)</h4><ul>${(plan.mapped_cos || mp.selectedCos || []).map((c) => `<li>${escapeHtml(c)}</li>`).join("")}</ul></div>
-      <div class="lesson-section"><h4>Objectives</h4><ul>${(plan.learning_objectives || []).map((o) => `<li>${escapeHtml(o)}</li>`).join("")}</ul></div>
-      <div class="lesson-section"><div class="lesson-section-header"><h4>Warm-Up</h4><span class="tangerine-badge">${escapeHtml(plan.warm_up?.duration_mins)}m</span></div><p>${escapeHtml(plan.warm_up?.activity)}</p></div>
-      <div class="lesson-section"><h4>Teaching Manual Steps</h4>${stepsHtml}</div>
+      <div class="lesson-section">
+        <h4>Target CO(s)</h4>
+        ${isEditing
+          ? `<textarea class="inline-edit-area mp-edit-cos">${escapeHtml((plan.mapped_cos || mp.selectedCos || []).join("\n"))}</textarea>`
+          : `<ul>${(plan.mapped_cos || mp.selectedCos || []).map((c) => `<li>${escapeHtml(c)}</li>`).join("")}</ul>`
+        }
+      </div>
+
+      <div class="lesson-section">
+        <h4>Objectives</h4>
+        ${isEditing
+          ? `<textarea class="inline-edit-area mp-edit-objs">${escapeHtml((plan.learning_objectives || []).join("\n"))}</textarea>`
+          : `<ul>${(plan.learning_objectives || []).map((o) => `<li>${escapeHtml(o)}</li>`).join("")}</ul>`
+        }
+      </div>
+
+      <div class="lesson-section">
+        <div class="lesson-section-header">
+          <h4>Warm-Up</h4>
+          ${isEditing
+            ? `<input type="number" class="inline-edit-input mp-edit-wmins" value="${escapeHtml(plan.warm_up?.duration_mins || 5)}" style="width:84px"/>`
+            : `<span class="tangerine-badge">${escapeHtml(plan.warm_up?.duration_mins)}m</span>`
+          }
+        </div>
+        ${isEditing
+          ? `<textarea class="inline-edit-area mp-edit-warmup">${escapeHtml(plan.warm_up?.activity || "")}</textarea>`
+          : `<p>${escapeHtml(plan.warm_up?.activity)}</p>`
+        }
+      </div>
+
+      <div class="lesson-section">
+        <h4>Teaching Manual Steps</h4>
+        ${stepsHtml}
+      </div>
 
       <div class="cwsn-box">
         <h4>♿ CWSN &amp; Backward Students Support</h4>
-        <p style="margin:0">${escapeHtml(plan.cwsn_support || "Provide simplified visual cues, guided peer pairing, and extra response time.")}</p>
+        ${isEditing
+          ? `<textarea class="inline-edit-area mp-edit-cwsn" placeholder="One simple direction per line...">${escapeHtml(cwsnPoints.join("\n"))}</textarea>`
+          : `<ul class="cwsn-points-list">${cwsnPoints.map((pt) => `<li>${escapeHtml(pt)}</li>`).join("")}</ul>`
+        }
       </div>
 
-      <div class="lesson-section"><h4>Exit Ticket</h4><ol>${(plan.exit_ticket || []).map((q) => `<li>${escapeHtml(q.question)} <span class="muted">(${escapeHtml(q.answer)})</span></li>`).join("")}</ol></div>
+      <div class="lesson-section">
+        <h4>Exit Ticket</h4>
+        ${isEditing
+          ? `<textarea class="inline-edit-area mp-edit-exit" placeholder="Question | Answer per line">${escapeHtml((plan.exit_ticket || []).map((q) => `${q.question} | ${q.answer}`).join("\n"))}</textarea>`
+          : `<ol>${(plan.exit_ticket || []).map((q) => `<li>${escapeHtml(q.question)} <span class="muted">(${escapeHtml(q.answer)})</span></li>`).join("")}</ol>`
+        }
+      </div>
 
       <div class="homework-box">
         <h4>🏠 Follow-Up / Homework</h4>
-        <p style="margin:0">${escapeHtml(plan.homework)}</p>
+        ${isEditing
+          ? `<textarea class="inline-edit-area mp-edit-hw">${escapeHtml(plan.homework || "")}</textarea>`
+          : `<p style="margin:0">${escapeHtml(plan.homework)}</p>`
+        }
       </div>
 
-      ${withActions ? `
-      <div class="mp-edit-panel hidden no-print mt-md" style="border-top:2px dashed var(--border);padding-top:14px">
-        <h4>Edit Full Micro Plan</h4>
-        <div class="form-grid-2">
-          <div class="field"><label>Day / Session Label</label><input type="text" class="mp-edit-day" value="${escapeHtml(meta.dayLabel)}"/></div>
-          <div class="field"><label>Title</label><input type="text" class="mp-edit-title" value="${escapeHtml(plan.title)}"/></div>
-        </div>
-        <div class="field mt-sm"><label>Target COs (one per line)</label><textarea class="mp-edit-cos">${escapeHtml((plan.mapped_cos || mp.selectedCos || []).join("\n"))}</textarea></div>
-        <div class="field mt-sm"><label>Objectives (one per line)</label><textarea class="mp-edit-objs">${escapeHtml((plan.learning_objectives || []).join("\n"))}</textarea></div>
-        <div class="form-grid-2 mt-sm">
-          <div class="field"><label>Warm-Up Minutes</label><input type="number" class="mp-edit-wmins" value="${escapeHtml(plan.warm_up?.duration_mins || 5)}"/></div>
-          <div class="field"><label>Warm-Up Activity</label><textarea class="mp-edit-warmup">${escapeHtml(plan.warm_up?.activity || "")}</textarea></div>
-        </div>
-        <div class="mt-sm">${editStepsHtml}</div>
-        <div class="field mt-sm"><label>CWSN &amp; Backward Support</label><textarea class="mp-edit-cwsn">${escapeHtml(plan.cwsn_support || "")}</textarea></div>
-        <div class="field mt-sm"><label>Exit Ticket (Question | Answer per line)</label><textarea class="mp-edit-exit">${escapeHtml((plan.exit_ticket || []).map((q) => `${q.question} | ${q.answer}`).join("\n"))}</textarea></div>
-        <div class="field mt-sm"><label>Homework</label><textarea class="mp-edit-hw">${escapeHtml(plan.homework || "")}</textarea></div>
-        <button type="button" class="btn btn-primary btn-sm mt-sm mp-save-edit-btn">Save Full Edits</button>
+      ${isEditing ? `
+      <div class="action-bar mt-md no-print">
+        <button type="button" class="btn btn-primary btn-sm mp-save-edit-bottom-btn">💾 Save In-Place Edits</button>
+        <button type="button" class="btn btn-outline btn-sm mp-cancel-edit-bottom-btn">✖ Cancel</button>
       </div>` : ""}
     </article>`;
 }
@@ -1307,7 +1410,6 @@ function renderMicroPlansWorkspace() {
       const step = mp.plan.teaching_manual_steps[sIdx];
       renderCustomMediaPlayersInto(stepEl.querySelector(`#step-players-${idx}-${sIdx}`), step.media || [], `${idx}-${sIdx}`);
 
-      // Step AI/YouTube Content Guide Buttons
       stepEl.querySelector(".copy-img-prompt-btn")?.addEventListener("click", () =>
         copyText(step.ai_image_prompt).then(() => showToast("AI Image Prompt copied!"))
       );
@@ -1329,45 +1431,48 @@ function renderMicroPlansWorkspace() {
         }
       });
 
-      const formBox = stepEl.querySelector(".step-media-form");
-      stepEl.querySelector(".toggle-step-media-btn").addEventListener("click", () => formBox.classList.toggle("hidden"));
-      stepEl.querySelector(".sm-cam-btn").addEventListener("click", () => stepEl.querySelector(".sm-cam-inp").click());
-      stepEl.querySelector(".sm-file-btn").addEventListener("click", () => stepEl.querySelector(".sm-file-inp").click());
-      stepEl.querySelector(".sm-link-btn").addEventListener("click", () => stepEl.querySelector(".sm-link-row").classList.toggle("hidden"));
+      const toggleMediaBtn = stepEl.querySelector(".toggle-step-media-btn");
+      if (toggleMediaBtn) {
+        const formBox = stepEl.querySelector(".step-media-form");
+        toggleMediaBtn.addEventListener("click", () => formBox.classList.toggle("hidden"));
+        stepEl.querySelector(".sm-cam-btn").addEventListener("click", () => stepEl.querySelector(".sm-cam-inp").click());
+        stepEl.querySelector(".sm-file-btn").addEventListener("click", () => stepEl.querySelector(".sm-file-inp").click());
+        stepEl.querySelector(".sm-link-btn").addEventListener("click", () => stepEl.querySelector(".sm-link-row").classList.toggle("hidden"));
 
-      const addStepMedia = async (file) => {
-        const kind = stepEl.querySelector(".sm-kind").value;
-        const desc = stepEl.querySelector(".sm-desc").value.trim() || file.name;
-        if (!step.media) step.media = [];
-        if (kind === "image") {
-          const part = await compressImageFileToPart(file, 850);
-          step.media.push({ id: `m_${Date.now()}`, kind: "image", desc, src: `data:image/jpeg;base64,${part.inlineData.data}`, isLocalFile: false });
-        } else {
-          const objUrl = URL.createObjectURL(file);
-          const note = kind === "audio" && file.type.startsWith("video/") ? `${desc} (Audio-only from video)` : desc;
-          step.media.push({ id: `m_${Date.now()}`, kind, desc: note, src: objUrl, isLocalFile: true });
-        }
-        renderMicroPlansWorkspace();
-        showToast(`Attached ${kind} to Step ${sIdx + 1}!`);
-      };
+        const addStepMedia = async (file) => {
+          const kind = stepEl.querySelector(".sm-kind").value;
+          const desc = stepEl.querySelector(".sm-desc").value.trim() || file.name;
+          if (!step.media) step.media = [];
+          if (kind === "image") {
+            const part = await compressImageFileToPart(file, 850);
+            step.media.push({ id: `m_${Date.now()}`, kind: "image", desc, src: `data:image/jpeg;base64,${part.inlineData.data}`, isLocalFile: false });
+          } else {
+            const objUrl = URL.createObjectURL(file);
+            const note = kind === "audio" && file.type.startsWith("video/") ? `${desc} (Audio-only from video)` : desc;
+            step.media.push({ id: `m_${Date.now()}`, kind, desc: note, src: objUrl, isLocalFile: true });
+          }
+          renderMicroPlansWorkspace();
+          showToast(`Attached ${kind} to Step ${sIdx + 1}!`);
+        };
 
-      stepEl.querySelector(".sm-cam-inp").addEventListener("change", (e) => e.target.files?.[0] && addStepMedia(e.target.files[0]));
-      stepEl.querySelector(".sm-file-inp").addEventListener("change", (e) => e.target.files?.[0] && addStepMedia(e.target.files[0]));
-      stepEl.querySelector(".sm-add-url-btn").addEventListener("click", () => {
-        const url = stepEl.querySelector(".sm-url-inp").value.trim();
-        if (!/^https?:\/\/.+/i.test(url)) { showToast("Enter valid http/https link."); return; }
-        if (!step.media) step.media = [];
-        step.media.push({
-          id: `m_${Date.now()}`, kind: stepEl.querySelector(".sm-kind").value,
-          desc: stepEl.querySelector(".sm-desc").value.trim() || url, src: url, isLocalFile: false
+        stepEl.querySelector(".sm-cam-inp").addEventListener("change", (e) => e.target.files?.[0] && addStepMedia(e.target.files[0]));
+        stepEl.querySelector(".sm-file-inp").addEventListener("change", (e) => e.target.files?.[0] && addStepMedia(e.target.files[0]));
+        stepEl.querySelector(".sm-add-url-btn").addEventListener("click", () => {
+          const url = stepEl.querySelector(".sm-url-inp").value.trim();
+          if (!/^https?:\/\/.+/i.test(url)) { showToast("Enter valid http/https link."); return; }
+          if (!step.media) step.media = [];
+          step.media.push({
+            id: `m_${Date.now()}`, kind: stepEl.querySelector(".sm-kind").value,
+            desc: stepEl.querySelector(".sm-desc").value.trim() || url, src: url, isLocalFile: false
+          });
+          renderMicroPlansWorkspace();
+          showToast(`Media link attached to Step ${sIdx + 1}!`);
         });
-        renderMicroPlansWorkspace();
-        showToast(`Media link attached to Step ${sIdx + 1}!`);
-      });
+      }
     });
 
-    card.querySelector(".mp-edit-btn").addEventListener("click", () => card.querySelector(".mp-edit-panel").classList.toggle("hidden"));
-    card.querySelector(".mp-save-edit-btn").addEventListener("click", () => {
+    // In-Place Edit Toggle, Save & Cancel
+    const saveInPlaceEdits = () => {
       mp.meta.dayLabel = card.querySelector(".mp-edit-day").value.trim() || mp.meta.dayLabel;
       mp.plan.title = card.querySelector(".mp-edit-title").value.trim() || mp.plan.title;
       mp.plan.mapped_cos = card.querySelector(".mp-edit-cos").value.split("\n").map((s) => s.trim()).filter(Boolean);
@@ -1376,27 +1481,36 @@ function renderMicroPlansWorkspace() {
         duration_mins: Number(card.querySelector(".mp-edit-wmins").value) || 5,
         activity: card.querySelector(".mp-edit-warmup").value.trim()
       };
-      card.querySelectorAll(".edit-step-card[data-edit-step]").forEach((es) => {
-        const sIdx = Number(es.dataset.editStep), target = mp.plan.teaching_manual_steps[sIdx];
+      card.querySelectorAll(".lesson-step-card[data-step-idx]").forEach((stepEl) => {
+        const sIdx = Number(stepEl.dataset.stepIdx), target = mp.plan.teaching_manual_steps[sIdx];
         if (!target) return;
-        target.step_title = es.querySelector(".es-title").value.trim();
-        target.duration_mins = Number(es.querySelector(".es-mins").value) || target.duration_mins;
-        target.teacher_activity = es.querySelector(".es-teacher").value.trim();
-        target.student_activity = es.querySelector(".es-student").value.trim();
-        target.expected_response = es.querySelector(".es-resp").value.trim();
-        target.blackboard_or_tlm = es.querySelector(".es-tlm").value.trim();
+        target.step_title = stepEl.querySelector(".es-title").value.trim();
+        target.duration_mins = Number(stepEl.querySelector(".es-mins").value) || target.duration_mins;
+        target.teacher_activity = stepEl.querySelector(".es-teacher").value.trim();
+        target.student_activity = stepEl.querySelector(".es-student").value.trim();
+        target.expected_response = stepEl.querySelector(".es-resp").value.trim();
+        target.blackboard_work = stepEl.querySelector(".es-bb").value.trim();
+        target.tlm_used = stepEl.querySelector(".es-tlm").value.trim();
+        delete target.blackboard_or_tlm;
       });
-      mp.plan.cwsn_support = card.querySelector(".mp-edit-cwsn").value.trim();
+      mp.plan.cwsn_support = card.querySelector(".mp-edit-cwsn").value.split("\n").map((s) => s.trim()).filter(Boolean);
       mp.plan.exit_ticket = card.querySelector(".mp-edit-exit").value.split("\n").filter((l) => l.trim()).map((l) => {
         const [q, a] = l.split("|");
         return { question: (q || "").trim(), answer: (a || "").trim() };
       });
       mp.plan.homework = card.querySelector(".mp-edit-hw").value.trim();
+      mp._isEditing = false;
       renderMicroPlansWorkspace();
-      showToast("Entire Micro Plan updated!");
-    });
+      showToast("Micro Plan updated in-place!");
+    };
 
-    card.querySelector(".mp-regen-btn").addEventListener("click", async () => {
+    card.querySelector(".mp-edit-btn")?.addEventListener("click", () => { mp._isEditing = true; renderMicroPlansWorkspace(); });
+    card.querySelector(".mp-save-edit-btn")?.addEventListener("click", saveInPlaceEdits);
+    card.querySelector(".mp-save-edit-bottom-btn")?.addEventListener("click", saveInPlaceEdits);
+    card.querySelector(".mp-cancel-edit-btn")?.addEventListener("click", () => { mp._isEditing = false; renderMicroPlansWorkspace(); });
+    card.querySelector(".mp-cancel-edit-bottom-btn")?.addEventListener("click", () => { mp._isEditing = false; renderMicroPlansWorkspace(); });
+
+    card.querySelector(".mp-regen-btn")?.addEventListener("click", async () => {
       const btn = card.querySelector(".mp-regen-btn");
       btn.disabled = true; btn.textContent = "⏳";
       try {
@@ -1412,15 +1526,15 @@ function renderMicroPlansWorkspace() {
       } catch (err) { showToast(err.message); btn.disabled = false; btn.textContent = "🔄"; }
     });
 
-    card.querySelector(".mp-save-btn").addEventListener("click", () => {
+    card.querySelector(".mp-save-btn")?.addEventListener("click", () => {
       saveToPersonalLibrary("lesson", `${mp.meta.dayLabel}: ${mp.plan.title}`, serializeMediaForCloud(mp));
     });
 
-    card.querySelector(".mp-share-btn").addEventListener("click", async () => {
+    card.querySelector(".mp-share-btn")?.addEventListener("click", async () => {
       const payload = serializeMediaForCloud(mp);
       await setDoc(doc(db, "shared_lessons", payload.id), payload);
       await Promise.all([loadAllSharedCollections(), loadPortalStatsAndPublicShowcase()]);
-      showToast("Micro Plan + attached media shared for all users!");
+      showToast("Micro Plan shared for all users (Content Guide hidden)!");
     });
   });
 }
