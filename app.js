@@ -185,15 +185,24 @@ async function compressAvatarFile(file) {
 
 function openProfileModal(isFirstTime) {
   $("#pf-error").classList.add("hidden"); $("#pf-link-row").classList.add("hidden");
-  $("#profile-modal-title").textContent = isFirstTime ? "Complete Your Teacher Profile" : "Teacher Profile";
-  $("#profile-modal-sub").textContent = isFirstTime
-    ? "Required once on first sign-in before entering the portal."
-    : "Update your photo, details & Classes/Subjects.";
-  $("#close-profile-btn").classList.toggle("hidden", isFirstTime);
-  $("#pf-submit-btn").textContent = isFirstTime ? "Save Profile & Enter Portal →" : "Save Profile Changes";
+
+  // For Admin: only show Preferred Medium and Classes & Subjects
+  $$(".pf-teacher-only").forEach((el) => el.classList.toggle("hidden", state.isAdmin));
+
+  if (state.isAdmin) {
+    $("#profile-modal-title").textContent = "Admin Focus Settings";
+    $("#profile-modal-sub").textContent = "Manage your Preferred Medium and all Classes & Subjects.";
+    $("#close-profile-btn").classList.toggle("hidden", isFirstTime);
+    $("#pf-submit-btn").textContent = isFirstTime ? "Save & Enter Portal →" : "Save Settings";
+  } else {
+    $("#profile-modal-title").textContent = isFirstTime ? "Complete Your Teacher Profile" : "Teacher Profile";
+    $("#profile-modal-sub").textContent = isFirstTime ? "Required once on first sign-in before entering the portal." : "Update your photo, details & Classes/Subjects.";
+    $("#close-profile-btn").classList.toggle("hidden", isFirstTime);
+    $("#pf-submit-btn").textContent = isFirstTime ? "Save Profile & Enter Portal →" : "Save Profile Changes";
+  }
 
   const p = state.profile;
-  $("#pf-name").value = p.name || state.user?.displayName || "";
+  $("#pf-name").value = p.name || state.user?.displayName || (state.isAdmin ? "Admin" : "");
   $("#pf-mobile").value = p.mobile || "";
   $("#pf-email").value = state.user?.email || p.email || "";
   $("#pf-designation").value = p.designation || "";
@@ -208,8 +217,8 @@ function openProfileModal(isFirstTime) {
   pairs.forEach((pair) => addProfilePairRow(pair.classLevel, pair.subject));
 
   const agreeEl = $("#pf-agree-terms");
-  agreeEl.checked = Boolean(p.termsAccepted && !isFirstTime);
-  $("#pf-submit-btn").disabled = !agreeEl.checked;
+  agreeEl.checked = state.isAdmin || Boolean(p.termsAccepted && !isFirstTime);
+  $("#pf-submit-btn").disabled = state.isAdmin ? false : !agreeEl.checked;
   $("#profile-modal").classList.remove("hidden");
 }
 
@@ -217,29 +226,46 @@ async function handleProfileSubmit(e) {
   e.preventDefault();
   const errBox = $("#pf-error"); errBox.classList.add("hidden");
   try {
-    if (!$("#pf-agree-terms").checked) throw new Error("Please tick 'I agree' to accept the Terms & Conditions.");
-    const name = $("#pf-name").value.trim(), mobile = $("#pf-mobile").value.trim();
-    const email = state.user.email || $("#pf-email").value.trim();
-    const designation = $("#pf-designation").value, school = $("#pf-school").value.trim();
     const preferredMedium = $("#pf-medium").value;
-
-    if (!name) throw new Error("Please enter Full Name.");
-    if (!/^\d{10}$/.test(mobile)) throw new Error("Please enter a valid 10-digit Mobile Number.");
-    if (!designation) throw new Error("Please select Designation.");
-    if (!school) throw new Error("Please enter School.");
     const assignments = $$("#pf-pairs-container .pair-row")
       .map((r) => ({ classLevel: r.querySelector(".pair-class").value, subject: r.querySelector(".pair-subject").value.trim() }))
       .filter((x) => x.subject);
     if (!assignments.length) throw new Error("Add at least one Class & Subject.");
 
-    const updated = {
-      ...state.profile, name, mobile, email, designation, school, photoURL: state.draftPhotoUrl || "",
-      preferredMedium, assignments,
-      preferredClass: state.profile.preferredClass || assignments[0].classLevel,
-      preferredSubject: state.profile.preferredSubject || assignments[0].subject,
-      termsAccepted: true, termsAcceptedAt: state.profile.termsAcceptedAt || new Date().toISOString(),
-      profileCompleted: true, updatedAt: new Date().toISOString()
-    };
+    let updated;
+    if (state.isAdmin) {
+      updated = {
+        ...state.profile,
+        name: state.profile.name || state.user?.displayName || "Admin",
+        email: state.user?.email || state.profile.email || "",
+        preferredMedium,
+        assignments,
+        preferredClass: assignments[0].classLevel,
+        preferredSubject: assignments[0].subject,
+        termsAccepted: true,
+        profileCompleted: true,
+        updatedAt: new Date().toISOString()
+      };
+    } else {
+      if (!$("#pf-agree-terms").checked) throw new Error("Please tick 'I agree' to accept the Terms & Conditions.");
+      const name = $("#pf-name").value.trim(), mobile = $("#pf-mobile").value.trim();
+      const email = state.user.email || $("#pf-email").value.trim();
+      const designation = $("#pf-designation").value, school = $("#pf-school").value.trim();
+      if (!name) throw new Error("Please enter Full Name.");
+      if (!/^\d{10}$/.test(mobile)) throw new Error("Please enter a valid 10-digit Mobile Number.");
+      if (!designation) throw new Error("Please select Designation.");
+      if (!school) throw new Error("Please enter School.");
+
+      updated = {
+        ...state.profile, name, mobile, email, designation, school, photoURL: state.draftPhotoUrl || "",
+        preferredMedium, assignments,
+        preferredClass: state.profile.preferredClass || assignments[0].classLevel,
+        preferredSubject: state.profile.preferredSubject || assignments[0].subject,
+        termsAccepted: true, termsAcceptedAt: state.profile.termsAcceptedAt || new Date().toISOString(),
+        profileCompleted: true, updatedAt: new Date().toISOString()
+      };
+    }
+
     await setDoc(doc(db, "users", state.user.uid), updated, { merge: true });
     state.profile = updated;
     $("#profile-modal").classList.add("hidden");
@@ -249,7 +275,7 @@ async function handleProfileSubmit(e) {
     updateUserUI();
     populateTopContextSelectors();
     await Promise.all([loadAllSharedCollections(), loadSavedItems(), loadPortalStatsAndPublicShowcase()]);
-    showToast("Profile saved!");
+    showToast("Saved!");
   } catch (err) { errBox.textContent = err.message; errBox.classList.remove("hidden"); }
 }
 
@@ -321,7 +347,7 @@ function triggerA4PrintWithHtml(innerHtml) {
   document.body.classList.add("printing-shared-sheet");
   const cleanup = () => document.body.classList.remove("printing-shared-sheet");
   window.addEventListener("afterprint", cleanup, { once: true });
-  setTimeout(() => { window.print(); setTimeout(cleanup, 1000); }, 100);
+  setTimeout(() => { window.print(); }, 120);
 }
 
 function printPublicOrShowcaseItemA4(item) {
@@ -616,7 +642,11 @@ function initFirebase() {
       return;
     }
     state.user = user;
-    const snap = await getDoc(doc(db, "users", user.uid));
+    const [snap, adminDocSnap] = await Promise.all([
+      getDoc(doc(db, "users", user.uid)),
+      getDoc(doc(db, "admins", user.uid)).catch(() => null)
+    ]);
+
     if (snap.exists()) {
       state.profile = { ...state.profile, ...snap.data() };
     } else {
@@ -626,10 +656,18 @@ function initFirebase() {
         assignments: [], termsAccepted: false, profileCompleted: false, following: isCurrentlyFollowing(), isAdmin: false
       };
     }
-    state.isAdmin = isUserAdmin(user, state.profile);
-    $("#signin-modal").classList.add("hidden");
 
-    if (!state.profile.profileCompleted || !state.profile.termsAccepted) {
+    state.isAdmin = isUserAdmin(user, state.profile) || Boolean(adminDocSnap?.exists());
+
+    // Block enforcement for blocked non-admin users
+    if (state.profile.blocked === true && !state.isAdmin) {
+      await signOut(auth);
+      showToast("Your account has been blocked by the Administrator.");
+      return;
+    }
+
+    $("#signin-modal").classList.add("hidden");
+    if (!state.profile.profileCompleted || (!state.profile.termsAccepted && !state.isAdmin)) {
       $("#app-shell").classList.add("hidden"); $("#landing-view").classList.remove("hidden");
       openProfileModal(true); return;
     }
@@ -798,12 +836,16 @@ function renderSavedList() {
 // ==================== LEVEL 3.5: ADMIN APPROVAL QUEUE & MANAGE USERS ====================
 async function submitForApprovalOrPublish({ targetCollection, kindLabel, title, payload, reason = "New Share" }) {
   if (!db || !state.user) return null;
+
   if (state.isAdmin) {
-    await setDoc(doc(db, targetCollection, payload.id), payload);
+    const publicPayload = { ...payload, isPublic: true, approvedBy: state.user.email || "Admin" };
+    await setDoc(doc(db, targetCollection, publicPayload.id), publicPayload);
+    await deleteDoc(doc(db, "pending_approvals", publicPayload.id)).catch(() => {});
     await Promise.all([loadAllSharedCollections(), loadPortalStatsAndPublicShowcase()]);
-    showToast("Published directly (Admin)!");
+    showToast("Published directly as Public (Admin)!");
     return "published";
   }
+
   const reqDoc = {
     id: payload.id, targetCollection, kindLabel, title,
     meta: payload.meta || {}, unitLabel: payload.unitLabel || "",
@@ -811,7 +853,7 @@ async function submitForApprovalOrPublish({ targetCollection, kindLabel, title, 
     status: "pending", reason, submittedAt: new Date().toISOString(), createdAt: new Date().toISOString(), payload
   };
   await setDoc(doc(db, "pending_approvals", reqDoc.id), reqDoc);
-  showToast("Submitted for Admin Approval! It will be shared to all (with media) once approved.");
+  showToast("Submitted for Admin Approval! It will be public once approved.");
   return "pending";
 }
 
@@ -911,23 +953,54 @@ function renderUsersList() {
   filtered.forEach((u) => {
     const isRootAdm = ADMIN_EMAILS.map((e) => e.trim().toLowerCase()).includes((u.email || "").trim().toLowerCase());
     const isAdm = isUserAdmin({ email: u.email }, u);
+    const isBlocked = u.blocked === true;
     const assignStr = (u.assignments || []).map((a) => `Class ${a.classLevel} ${a.subject}`).join(", ");
+    const pairsCsv = (u.assignments || []).map((a) => `${a.classLevel}:${a.subject}`).join(", ");
+
     const el = document.createElement("div"); el.className = "library-item";
     el.innerHTML = `
       <div style="display:flex;align-items:center;gap:10px;flex:1;min-width:220px">
         ${u.photoURL ? `<img src="${escapeHtml(u.photoURL)}" class="mini-avatar" alt=""/>` : `<div class="mini-avatar-fallback">${escapeHtml((u.name || "T")[0].toUpperCase())}</div>`}
         <div>
-          <div><strong>${escapeHtml(u.name || "Unnamed")}</strong>
+          <div>
+            <strong>${escapeHtml(u.name || "Unnamed")}</strong>
             <span class="${isAdm ? "tangerine-badge" : "green-badge"}" style="margin-left:6px">${isAdm ? "ADMIN" : (u.designation || "Teacher")}</span>
-            <span class="${u.welcomed ? "green-badge" : "tangerine-badge"}" style="margin-left:4px">${u.welcomed ? "✓ Welcomed" : "New User"}</span>
+            <span class="${u.welcomed ? "green-badge" : "tangerine-badge"}" style="margin-left:4px">${u.welcomed ? "✓ Welcomed" : "New"}</span>
+            ${isBlocked ? `<span class="tangerine-badge" style="background:var(--danger-soft);color:var(--danger);margin-left:4px">🚫 BLOCKED</span>` : ""}
           </div>
           <div class="muted mt-sm">📧 ${escapeHtml(u.email || "")} • 📱 ${escapeHtml(u.mobile || "N/A")} • 🏫 ${escapeHtml(u.school || "")}<br/>
             📚 ${escapeHtml(assignStr || "No classes")} (${escapeHtml(u.preferredMedium || "English")})</div>
         </div>
       </div>
+
       <div class="library-item-actions">
-        <button type="button" class="btn btn-whatsapp btn-sm u-wa-btn">${u.welcomed ? "💬 Message" : "💬 Welcome (1st Time)"}</button>
-        ${!isRootAdm ? `<button type="button" class="btn ${isAdm ? "btn-danger" : "btn-outline"} btn-sm u-adm-btn">${isAdm ? "Remove Admin" : "🛡️ Make Admin"}</button>` : `<span class="muted" style="font-size:0.78rem">Root Admin</span>`}
+        <button type="button" class="btn btn-whatsapp btn-sm u-wa-btn">${u.welcomed ? "💬 Message" : "💬 Welcome"}</button>
+        <button type="button" class="btn btn-outline btn-sm u-edit-btn">✏️ Modify</button>
+        ${!isRootAdm ? `
+          <button type="button" class="btn ${isAdm ? "btn-outline" : "btn-outline"} btn-sm u-adm-btn">${isAdm ? "Remove Admin" : "🛡️ Make Admin"}</button>
+          <button type="button" class="btn ${isBlocked ? "btn-primary" : "btn-tangerine"} btn-sm u-blk-btn">${isBlocked ? "✅ Unblock" : "🚫 Block"}</button>
+          <button type="button" class="btn btn-danger btn-sm u-del-btn">🗑️ Delete</button>
+        ` : `<span class="muted" style="font-size:0.78rem">Root Admin</span>`}
+      </div>
+
+      <!-- Inline Modify User Panel -->
+      <div class="u-mod-panel hidden">
+        <div class="form-grid-2">
+          <input type="text" class="inline-edit-input um-name" value="${escapeHtml(u.name || "")}" placeholder="Name"/>
+          <input type="tel" class="inline-edit-input um-mobile" maxlength="10" value="${escapeHtml(u.mobile || "")}" placeholder="10-Digit Mobile"/>
+          <input type="text" class="inline-edit-input um-desig" value="${escapeHtml(u.designation || "")}" placeholder="Designation"/>
+          <input type="text" class="inline-edit-input um-school" value="${escapeHtml(u.school || "")}" placeholder="School"/>
+          <select class="inline-edit-input um-medium">
+            <option value="English" ${u.preferredMedium === "English" ? "selected" : ""}>English</option>
+            <option value="Malayalam" ${u.preferredMedium === "Malayalam" ? "selected" : ""}>Malayalam</option>
+            <option value="Bilingual" ${u.preferredMedium === "Bilingual" ? "selected" : ""}>Bilingual</option>
+          </select>
+          <input type="text" class="inline-edit-input um-pairs" value="${escapeHtml(pairsCsv)}" placeholder="7:Basic Science, 8:Physics"/>
+        </div>
+        <div class="action-bar">
+          <button type="button" class="btn btn-primary btn-sm um-save-btn">💾 Save User</button>
+          <button type="button" class="btn btn-outline btn-sm um-cancel-btn">Cancel</button>
+        </div>
       </div>`;
 
     el.querySelector(".u-wa-btn").addEventListener("click", async () => {
@@ -945,22 +1018,62 @@ function renderUsersList() {
       window.open(`https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
     });
 
-    const admBtn = el.querySelector(".u-adm-btn");
-    if (admBtn) {
-      admBtn.addEventListener("click", async () => {
-        const nextAdmin = !isAdm;
-        if (!confirm(`${nextAdmin ? "Grant Admin access to" : "Remove Admin access from"} ${u.name || u.email}?`)) return;
-        if (nextAdmin) {
-          await setDoc(doc(db, "admins", u._docId), { email: u.email || "", grantedAt: new Date().toISOString() });
-        } else {
-          await deleteDoc(doc(db, "admins", u._docId));
-        }
-        await setDoc(doc(db, "users", u._docId), { isAdmin: nextAdmin }, { merge: true });
-        u.isAdmin = nextAdmin;
-        renderUsersList();
-        showToast(`${u.name || u.email} is now ${nextAdmin ? "an Admin" : "a Teacher"}.`);
+    // Modify User
+    const modPanel = el.querySelector(".u-mod-panel");
+    el.querySelector(".u-edit-btn").addEventListener("click", () => modPanel.classList.toggle("hidden"));
+    el.querySelector(".um-cancel-btn").addEventListener("click", () => modPanel.classList.add("hidden"));
+    el.querySelector(".um-save-btn").addEventListener("click", async () => {
+      const parsedPairs = el.querySelector(".um-pairs").value.split(",").map((s) => s.trim()).filter(Boolean).map((item) => {
+        const [cls, ...rest] = item.split(":");
+        return { classLevel: (cls || "7").replace(/\D/g, "") || "7", subject: rest.join(":").trim() || "General" };
       });
-    }
+      const patch = {
+        name: el.querySelector(".um-name").value.trim() || u.name,
+        mobile: el.querySelector(".um-mobile").value.trim(),
+        designation: el.querySelector(".um-desig").value.trim(),
+        school: el.querySelector(".um-school").value.trim(),
+        preferredMedium: el.querySelector(".um-medium").value,
+        assignments: parsedPairs.length ? parsedPairs : (u.assignments || []),
+        preferredClass: parsedPairs[0]?.classLevel || u.preferredClass || "7",
+        preferredSubject: parsedPairs[0]?.subject || u.preferredSubject || "",
+        updatedAt: new Date().toISOString()
+      };
+      await setDoc(doc(db, "users", u._docId), patch, { merge: true });
+      Object.assign(u, patch);
+      renderUsersList();
+      showToast(`Updated ${u.name}!`);
+    });
+
+    // Make / Remove Admin
+    el.querySelector(".u-adm-btn")?.addEventListener("click", async () => {
+      const nextAdmin = !isAdm;
+      if (!confirm(`${nextAdmin ? "Grant Admin access to" : "Remove Admin access from"} ${u.name || u.email}?`)) return;
+      if (nextAdmin) await setDoc(doc(db, "admins", u._docId), { email: u.email || "", grantedAt: new Date().toISOString() });
+      else await deleteDoc(doc(db, "admins", u._docId));
+      await setDoc(doc(db, "users", u._docId), { isAdmin: nextAdmin }, { merge: true });
+      u.isAdmin = nextAdmin; renderUsersList();
+      showToast(`${u.name || u.email} is now ${nextAdmin ? "an Admin" : "a Teacher"}.`);
+    });
+
+    // Block / Unblock User
+    el.querySelector(".u-blk-btn")?.addEventListener("click", async () => {
+      const nextBlocked = !isBlocked;
+      if (!confirm(`${nextBlocked ? "Block" : "Unblock"} ${u.name || u.email}?`)) return;
+      await setDoc(doc(db, "users", u._docId), { blocked: nextBlocked }, { merge: true });
+      u.blocked = nextBlocked; renderUsersList();
+      showToast(`${u.name || u.email} ${nextBlocked ? "blocked" : "unblocked"}.`);
+    });
+
+    // Delete User
+    el.querySelector(".u-del-btn")?.addEventListener("click", async () => {
+      if (!confirm(`Delete user profile for ${u.name || u.email}? This removes their profile and admin privileges.`)) return;
+      await deleteDoc(doc(db, "admins", u._docId)).catch(() => {});
+      await deleteDoc(doc(db, "users", u._docId));
+      state.allUsers = state.allUsers.filter((x) => x._docId !== u._docId);
+      renderUsersList();
+      showToast("User deleted.");
+    });
+
     list.appendChild(el);
   });
 }
@@ -1369,12 +1482,15 @@ function renderGuideHtml(heading, imgPrompt, vidPrompt, ytQuery, imgBtnClass, vi
 }
 
 function renderMicroPlanHtml(mp, idx, withActions = true) {
-  const { meta, plan } = mp;
+  const meta = mp.meta || {};
+  const plan = mp.plan || {};
+  const objectives = plan.learning_objectives || plan.learning_outcomes || [];
+  const rawSteps = plan.teaching_manual_steps || plan.lesson_steps || [];
   const isEditing = Boolean(withActions && mp._isEditing);
   const showGuides = Boolean(withActions && !isEditing && !mp.isSavedOrShared);
   const cwsnPoints = normalizeCwsnPoints(plan.cwsn_support);
 
-  const stepsHtml = (plan.teaching_manual_steps || []).map((s, sIdx) => {
+  const stepsHtml = rawSteps.map((s, sIdx) => {
     const { bb, tlm } = getStepBlackboardAndTlm(s);
     return `
     <div class="lesson-step-card" data-step-idx="${sIdx}">
