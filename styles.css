@@ -116,19 +116,45 @@ h1, h2, h3, h4, p { margin-top: 0; }
 .showcase-items-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(265px, 1fr)); gap: 10px; }
 .showcase-item-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px; background: var(--bg); display: flex; flex-direction: column; justify-content: space-between; gap: 10px; }
 
-/* ==================== CUSTOM MEDIA PLAYERS (VIDEO & AUDIO) ==================== */
-.media-attach-box {
-  background: var(--surface-alt); border: 1px solid var(--border); border-radius: 10px; padding: 12px;
-}
-.media-queue-chip {
-  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; margin: 3px 4px 0 0;
-  background: var(--surface); border: 1px solid var(--border); border-radius: 999px; font-size: 0.78rem;
+/* ==================== CUSTOM MEDIA PLAYERS (100% WIDTH), MODIFY & LIGHTBOX ==================== */
+.media-item-card {
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  margin-bottom: 10px;
 }
 
-/* Video Player: NO native chrome, NO author/logo, ONLY Play/Pause */
+.media-img-full {
+  width: 100% !important;
+  max-width: 100% !important;
+  height: auto !important;
+  display: block;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.media-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+.media-modify-form {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  display: grid;
+  gap: 6px;
+}
+
 .clean-video-box {
-  position: relative; background: #000; border-radius: 12px; overflow: hidden; margin-bottom: 14px;
-  aspect-ratio: 16 / 9; display: grid; place-items: center;
+  position: relative; background: #000; border-radius: 12px; overflow: hidden; margin-bottom: 10px;
+  width: 100%; aspect-ratio: 16 / 9; display: grid; place-items: center;
 }
 .clean-video-el, .clean-video-iframe {
   width: 100%; height: 100%; border: none; object-fit: contain; pointer-events: none;
@@ -145,10 +171,10 @@ h1, h2, h3, h4, p { margin-top: 0; }
 .clean-video-box.is-playing .video-playpause-btn { opacity: 0.22; }
 .clean-video-box:hover .video-playpause-btn { opacity: 1; transform: scale(1.05); }
 
-/* Audio Player: Scroll-to-Left Small Description + Big Center Play/Pause + Prev / Next */
 .custom-audio-box {
+  width: 100%;
   background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
-  padding: 14px 16px; margin-bottom: 14px; box-shadow: var(--shadow);
+  padding: 14px 16px; margin-bottom: 10px; box-shadow: var(--shadow);
 }
 .audio-ticker-wrap {
   overflow: hidden; white-space: nowrap; border-bottom: 1px solid var(--border);
@@ -162,13 +188,10 @@ h1, h2, h3, h4, p { margin-top: 0; }
   0% { transform: translateX(0); }
   100% { transform: translateX(-100%); }
 }
-.audio-controls-row {
-  display: flex; align-items: center; justify-content: center; gap: 22px;
-}
+.audio-controls-row { display: flex; align-items: center; justify-content: center; gap: 22px; }
 .audio-nav-btn {
   width: 48px; height: 48px; border-radius: 50%; border: 1px solid var(--border);
-  background: var(--surface-alt); color: var(--text); font-size: 1.2rem; cursor: pointer;
-  display: grid; place-items: center;
+  background: var(--surface-alt); color: var(--text); font-size: 1.2rem; cursor: pointer; display: grid; place-items: center;
 }
 .audio-main-btn {
   width: 66px; height: 66px; border-radius: 50%; border: none;
@@ -176,6 +199,20 @@ h1, h2, h3, h4, p { margin-top: 0; }
   display: grid; place-items: center; box-shadow: 0 4px 14px rgba(46, 125, 50, 0.3);
 }
 .audio-main-btn:hover { background: var(--green-hover); }
+
+/* Fullscreen Lightbox */
+.lightbox-inner {
+  position: relative; width: 96vw; max-width: 1100px; max-height: 92vh;
+  background: #0d0d0d; color: #fff; border-radius: 14px; padding: 16px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+}
+.lightbox-close {
+  position: absolute; top: 12px; right: 12px; z-index: 5;
+  background: rgba(255, 255, 255, 0.16); color: #fff; border-color: rgba(255, 255, 255, 0.35);
+}
+.lightbox-content { width: 100%; max-height: 78vh; display: grid; place-items: center; overflow: auto; }
+.lightbox-content img { width: 100%; max-height: 76vh; object-fit: contain; background: #fff; border-radius: 8px; }
+.lightbox-caption { margin: 10px 0 0; font-size: 0.9rem; opacity: 0.85; text-align: center; }
 
 /* ==================== ADMIN DEVICE PREVIEW SIMULATOR ==================== */
 .admin-preview-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -192,7 +229,8 @@ h1, h2, h3, h4, p { margin-top: 0; }
 .workspace-main.preview-mobile .desktop-split,
 .workspace-main.preview-mobile .form-grid-2,
 .workspace-main.preview-mobile .options-grid,
-.workspace-main.preview-mobile .lesson-step-grid { grid-template-columns: 1fr !important; }
+.workspace-main.preview-mobile .lesson-step-grid-3,
+.workspace-main.preview-mobile .tlm-bb-split { grid-template-columns: 1fr !important; }
 
 /* ==================== COMMON UI & SHELL ==================== */
 .brand-logo { width: 38px; height: 38px; border-radius: 10px; background: var(--green); color: #fff; font-weight: 800; display: grid; place-items: center; flex-shrink: 0; }
@@ -264,17 +302,25 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
 .focus-chip.active { background: var(--green); color: #fff; border-color: var(--green); }
 .auth-btn-stack { display: grid; gap: 10px; }
 
-/* Workspace Shell */
+/* Workspace Shell + Desktop Sidebar Overflow Fix */
 .app-shell { min-height: 100vh; }
-.desktop-sidebar { position: fixed; top: 0; left: 0; bottom: 0; width: 245px; background: var(--surface); border-right: 1px solid var(--border); padding: 18px 14px; display: flex; flex-direction: column; gap: 16px; z-index: 90; }
+.desktop-sidebar {
+  position: fixed; top: 0; left: 0; bottom: 0; width: 245px;
+  background: var(--surface); border-right: 1px solid var(--border);
+  padding: 18px 14px; display: flex; flex-direction: column; gap: 10px;
+  z-index: 90; overflow-y: auto; overflow-x: hidden;
+}
 .sidebar-brand { display: flex; align-items: center; gap: 10px; padding: 4px; }
 .sidebar-nav { display: grid; gap: 6px; }
 .nav-item { width: 100%; border: none; background: transparent; color: var(--text-muted); font: inherit; font-weight: 600; font-size: 0.9rem; padding: 11px 12px; border-radius: 10px; display: flex; align-items: center; gap: 10px; cursor: pointer; text-align: left; }
 .nav-item:hover { background: var(--surface-alt); color: var(--text); }
 .nav-item.active { background: var(--green-soft); color: var(--green); }
-.sidebar-footer { margin-top: auto; display: grid; gap: 10px; }
-.user-card-mini { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
-.user-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+
+.sidebar-footer { margin-top: auto; display: grid; gap: 10px; min-width: 0; width: 100%; max-width: 100%; overflow: hidden; }
+.sidebar-footer .follow-pill-btn { width: 100%; padding: 0 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.user-card-mini { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 10px; padding: 10px; min-width: 0; width: 100%; max-width: 100%; overflow: hidden; }
+.user-profile-trigger { min-width: 0; width: 100%; overflow: hidden; }
+.user-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; min-width: 0; width: 100%; overflow: hidden; }
 .sidebar-mini-actions { display: flex; gap: 8px; margin-top: 8px; }
 
 .workspace-main { margin-left: 245px; padding: 18px 24px 36px; max-width: 1400px; }
@@ -289,6 +335,25 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
 
 .tab-view { display: none; }
 .tab-view.active { display: block; }
+
+/* CO Checklist (No Outer Container, Show All) */
+.co-checklist { display: grid; gap: 8px; padding: 0; background: transparent; border: none; max-height: none; overflow: visible; }
+.co-check-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.co-check-row:last-child { border-bottom: none; }
+.co-check-label { display: flex; align-items: flex-start; gap: 8px; flex: 1; font-size: 0.88rem; cursor: pointer; }
+.co-check-label input { margin-top: 3px; accent-color: var(--green); flex-shrink: 0; }
+.co-copy-btn { min-width: 32px; height: 32px; border: 1px solid var(--border); background: var(--surface-alt); color: var(--text); border-radius: 7px; cursor: pointer; display: grid; place-items: center; flex-shrink: 0; font-size: 0.85rem; }
+
+/* Left-Aligned Justified Topic & Resource Suggestions */
+.suggestions-left { display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: 6px; text-align: left; }
+#mp-topic-suggestions, #mp-resource-suggestions {
+  display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 6px; width: 100%;
+}
+#mp-topic-suggestions .focus-chip,
+#mp-resource-suggestions .focus-chip {
+  width: 100%; border-radius: 8px; padding: 8px 12px;
+  text-align: justify; text-align-last: left; line-height: 1.45; white-space: normal; display: block;
+}
 
 .unit-co-picker { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px; border-radius: 10px; background: var(--surface-alt); border: 1px solid var(--border); margin-top: 10px; }
 .picker-col strong { display: block; margin-bottom: 6px; font-size: 0.84rem; color: var(--green); }
@@ -318,11 +383,39 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
 .option-item.is-correct { background: var(--green-soft); border-color: var(--green); color: var(--green); font-weight: 600; }
 .answer-box { padding: 9px 12px; border-radius: 8px; background: var(--green-soft); border-left: 4px solid var(--green); font-size: 0.88rem; }
 
+/* Micro Plan Steps, Separated BB/TLM, Container-less Guide, CWSN List, Homework & In-Place Edit */
 .lesson-section { border-top: 1px solid var(--border); padding-top: 12px; margin-top: 12px; }
 .lesson-section-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
 .lesson-section h4 { margin: 0; color: var(--green); font-size: 0.98rem; }
-.lesson-step-card { background: var(--surface-alt); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; }
-.lesson-step-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 6px; }
+.lesson-step-card { background: var(--surface-alt); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+
+.lesson-step-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 8px; }
+.step-col-box { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 0.88rem; }
+
+.tlm-bb-split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+.bb-subbox, .tlm-subbox { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; font-size: 0.88rem; }
+.bb-subbox { border-left: 4px solid #37474f; }
+.tlm-subbox { border-left: 4px solid var(--green); }
+.subbox-title { font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 4px; color: var(--text-muted); }
+
+.step-guide-box { margin-top: 12px; padding: 6px 0 0; background: transparent; border: none; border-top: 1px dashed var(--border); border-radius: 0; display: grid; gap: 8px; }
+.step-guide-title { font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--green); }
+.guide-row { background: transparent; border: none; border-radius: 0; padding: 4px 0; font-size: 0.84rem; }
+.guide-row-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.guide-prompt-text { margin: 0; color: var(--text-muted); text-align: justify; text-align-last: left; line-height: 1.45; }
+
+.step-media-attach { margin-top: 8px; padding: 8px 10px; background: var(--bg); border: 1px dashed var(--border); border-radius: 8px; }
+
+.cwsn-box { background: var(--tangerine-soft); border: 1px solid var(--tangerine); border-left: 4px solid var(--tangerine); border-radius: 10px; padding: 12px 14px; margin-top: 14px; }
+.cwsn-box h4 { color: var(--tangerine); margin-bottom: 6px; }
+.cwsn-points-list { margin: 4px 0 0; padding-left: 20px; display: grid; gap: 5px; }
+.cwsn-points-list li { line-height: 1.45; font-size: 0.9rem; }
+
+.homework-box { margin-top: 14px; padding: 12px 14px; background: var(--green-soft); border: 1px solid var(--green); border-left: 4px solid var(--green); border-radius: 10px; }
+.homework-box h4 { color: var(--green); margin: 0 0 6px; }
+
+.inline-edit-input { width: 100%; min-height: 36px; padding: 6px 9px; border: 1px solid var(--green); border-radius: 7px; background: var(--surface); color: var(--text); font: inherit; }
+.inline-edit-area { width: 100%; min-height: 74px; padding: 7px 9px; border: 1px solid var(--green); border-radius: 7px; background: var(--surface); color: var(--text); font: inherit; resize: vertical; }
 
 .sandbox-wrap { border: 2px solid var(--green); border-radius: 10px; overflow: hidden; margin: 12px 0; background: #fff; }
 .sandbox-bar { background: var(--green-soft); color: var(--green); padding: 7px 12px; display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 0.84rem; }
@@ -339,7 +432,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
 .toast-container { position: fixed; bottom: 78px; right: 16px; z-index: 300; display: grid; gap: 8px; max-width: 330px; }
 .toast { background: var(--text); color: var(--bg); padding: 11px 15px; border-radius: 9px; font-size: 0.88rem; box-shadow: var(--shadow); }
 
-/* ==================== MOBILE & TABLET VIEW (< 960px) ==================== */
+/* ==================== RESPONSIVE (MOBILE & TABLET) ==================== */
 @media (max-width: 959px) {
   .landing-spacer { height: 24px; }
   .quotes-two-col, .showcase-filters { grid-template-columns: 1fr; }
@@ -371,9 +464,34 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
   .mob-nav-btn.active { color: var(--green); }
 }
 
+@media (max-width: 768px) {
+  .lesson-step-grid-3, .tlm-bb-split { grid-template-columns: 1fr; }
+}
+
 @media (max-width: 600px) {
-  .form-grid-2, .options-grid, .lesson-step-grid, .unit-co-picker, .pair-row { grid-template-columns: 1fr; }
+  .form-grid-2, .options-grid, .unit-co-picker, .pair-row { grid-template-columns: 1fr; }
   .home-subtitle { display: none; }
+}
+
+/* ==================== PRINT IDENTITY HEADER & A4 PORTRAIT PRINT ==================== */
+.print-only-sheet { display: none; }
+
+.print-identity-header {
+  border: 2px solid #111; border-radius: 8px; padding: 12px 14px;
+  margin-bottom: 16px; background: #fff; color: #000; break-inside: avoid;
+}
+.print-id-top {
+  display: flex; justify-content: space-between; align-items: center;
+  border-bottom: 1px solid #bbb; padding-bottom: 8px; margin-bottom: 8px; gap: 10px;
+}
+.print-id-brand { font-size: 1.05rem; font-weight: 800; letter-spacing: 0.02em; }
+.print-id-badge { font-size: 0.72rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; border: 1px solid #111; padding: 2px 8px; border-radius: 999px; }
+.print-id-title { margin: 0 0 6px; font-size: 1.2rem; }
+.print-id-meta { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 0.85rem; color: #222; }
+
+@page {
+  size: A4 portrait;
+  margin: 16mm 14mm;
 }
 
 @media print {
@@ -382,191 +500,14 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
   .workspace-main { margin: 0 !important; padding: 0 !important; border: none !important; max-width: none !important; }
   .desktop-split { display: block !important; }
   .card, .quiz-card { border: none !important; box-shadow: none !important; padding: 4px 0 !important; background: #fff !important; color: #000 !important; }
-  .lesson-step-card { background: #f5f5f5 !important; border: 1px solid #ddd !important; break-inside: avoid; }
-}
 
-/* ==================== SIDEBAR OVERFLOW FIX (DESKTOP) ==================== */
-.desktop-sidebar {
-  overflow-y: auto;
-  overflow-x: hidden;
-  gap: 10px;
-}
-.sidebar-footer,
-.user-card-mini,
-.user-profile-trigger,
-.user-row {
-  min-width: 0;
-  width: 100%;
-  max-width: 100%;
-  overflow: hidden;
-}
-.sidebar-footer .follow-pill-btn {
-  width: 100%;
-  padding: 0 10px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* ==================== CO CHECKBOX LIST (NO CONTAINER, SHOW ALL) ==================== */
-.co-checklist {
-  display: grid;
-  gap: 8px;
-  padding: 0;
-  background: transparent;
-  border: none;
-  max-height: none;
-  overflow: visible;
-}
-.co-check-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 0;
-  background: transparent;
-  border: none;
-  border-bottom: 1px solid var(--border);
-}
-.co-check-row:last-child {
-  border-bottom: none;
-}
-.co-check-label {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  flex: 1;
-  font-size: 0.88rem;
-  cursor: pointer;
-}
-
-/* ==================== 3-COLUMN TEACHING MANUAL (TEACHER | STUDENT | RESPONSE) ==================== */
-.lesson-step-grid-3 {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  margin-top: 8px;
-}
-.step-col-box {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px 10px;
-  font-size: 0.88rem;
-}
-
-/* ==================== CWSN & BACKWARD STUDENTS BOX ==================== */
-.cwsn-box {
-  background: var(--tangerine-soft);
-  border: 1px solid var(--tangerine);
-  border-left: 4px solid var(--tangerine);
-  border-radius: 10px;
-  padding: 12px 14px;
-  margin-top: 14px;
-}
-.cwsn-box h4 {
-  color: var(--tangerine);
-  margin-bottom: 6px;
-}
-
-@media (max-width: 768px) {
-  .lesson-step-grid-3 {
-    grid-template-columns: 1fr;
-  }
-}
-.workspace-main.preview-mobile .lesson-step-grid-3 {
-  grid-template-columns: 1fr !important;
-}
-
-/* ==================== LEVEL 3 MICRO PLAN STYLES ==================== */
-.suggestions-left {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  align-items: center;
-  gap: 6px;
-  text-align: left;
-}
-
-.tlm-box {
-  margin-top: 10px;
-  padding: 10px 12px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-left: 4px solid #37474f;
-  border-radius: 8px;
-}
-.tlm-box-title {
-  font-size: 0.82rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: #37474f;
-  margin-bottom: 4px;
-}
-[data-theme="dark"] .tlm-box {
-  border-left-color: #90a4ae;
-}
-[data-theme="dark"] .tlm-box-title {
-  color: #b0bec5;
-}
-
-.step-media-attach {
-  margin-top: 8px;
-  padding: 8px 10px;
-  background: var(--bg);
-  border: 1px dashed var(--border);
-  border-radius: 8px;
-}
-
-.homework-box {
-  margin-top: 14px;
-  padding: 12px 14px;
-  background: var(--green-soft);
-  border: 1px solid var(--green);
-  border-left: 4px solid var(--green);
-  border-radius: 10px;
-}
-.homework-box h4 {
-  color: var(--green);
-  margin: 0 0 6px;
-}
-
-.edit-step-card {
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 10px;
-  margin-bottom: 10px;
-}
-
-/* ==================== A4 PORTRAIT PRINT WITH MARGINS & PAGE BREAKS ==================== */
-.print-only-sheet {
-  display: none;
-}
-
-@page {
-  size: A4 portrait;
-  margin: 16mm 14mm;
-}
-
-@media print {
   body.printing-shared-sheet #landing-view,
   body.printing-shared-sheet #app-shell,
   body.printing-shared-sheet .modal-backdrop,
-  body.printing-shared-sheet .toast-container {
-    display: none !important;
-  }
-  body.printing-shared-sheet .print-only-sheet {
-    display: block !important;
-    background: #fff !important;
-    color: #000 !important;
-  }
-  .lesson-step-card,
-  .tlm-box,
-  .cwsn-box,
-  .homework-box,
-  .quiz-card {
+  body.printing-shared-sheet .toast-container { display: none !important; }
+  body.printing-shared-sheet .print-only-sheet { display: block !important; background: #fff !important; color: #000 !important; }
+
+  .lesson-step-card, .bb-subbox, .tlm-subbox, .cwsn-box, .homework-box, .quiz-card, .print-identity-header {
     break-inside: avoid;
     page-break-inside: avoid;
   }
@@ -574,311 +515,4 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
     break-before: page;
     page-break-before: always;
   }
-}
-
-/* ==================== LEVEL 3.1: LEFT-ALIGNED JUSTIFIED SUGGESTIONS & STEP AI GUIDE ==================== */
-#mp-topic-suggestions {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: flex-start;
-  gap: 6px;
-  width: 100%;
-}
-
-#mp-topic-suggestions .focus-chip {
-  width: 100%;
-  border-radius: 8px;
-  padding: 8px 12px;
-  text-align: justify;
-  text-align-last: left;
-  line-height: 1.45;
-  white-space: normal;
-  display: block;
-}
-
-#mp-resource-suggestions {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 6px;
-  width: 100%;
-}
-
-#mp-resource-suggestions .focus-chip {
-  width: 100%;
-  border-radius: 8px;
-  padding: 8px 12px;
-  text-align: justify;
-  text-align-last: left;
-  line-height: 1.45;
-  white-space: normal;
-  display: block;
-}
-
-.step-guide-box {
-  margin-top: 10px;
-  padding: 10px 12px;
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  display: grid;
-  gap: 8px;
-}
-
-.step-guide-title {
-  font-size: 0.78rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--green);
-}
-
-.guide-row {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px 10px;
-  font-size: 0.84rem;
-}
-
-.guide-row-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: 4px;
-}
-
-.guide-prompt-text {
-  margin: 0;
-  color: var(--text-muted);
-  text-align: justify;
-  text-align-last: left;
-  line-height: 1.45;
-}
-
-
-/* ==================== LEVEL 3.2: CONTAINER-LESS GUIDE, SEPARATED TLM/BB, CWSN LIST & IN-PLACE EDIT ==================== */
-.step-guide-box {
-  margin-top: 12px;
-  padding: 6px 0 0;
-  background: transparent;
-  border: none;
-  border-top: 1px dashed var(--border);
-  border-radius: 0;
-  display: grid;
-  gap: 8px;
-}
-
-.guide-row {
-  background: transparent;
-  border: none;
-  border-radius: 0;
-  padding: 4px 0;
-  font-size: 0.84rem;
-}
-
-.tlm-bb-split {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin-top: 8px;
-}
-
-.bb-subbox,
-.tlm-subbox {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 9px 11px;
-  font-size: 0.88rem;
-}
-
-.bb-subbox {
-  border-left: 4px solid #37474f;
-}
-
-.tlm-subbox {
-  border-left: 4px solid var(--green);
-}
-
-.subbox-title {
-  font-size: 0.78rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  margin-bottom: 4px;
-  color: var(--text-muted);
-}
-
-.cwsn-points-list {
-  margin: 4px 0 0;
-  padding-left: 20px;
-  display: grid;
-  gap: 5px;
-}
-
-.cwsn-points-list li {
-  line-height: 1.45;
-  font-size: 0.9rem;
-}
-
-.inline-edit-input {
-  width: 100%;
-  min-height: 36px;
-  padding: 6px 9px;
-  border: 1px solid var(--green);
-  border-radius: 7px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-}
-
-.inline-edit-area {
-  width: 100%;
-  min-height: 74px;
-  padding: 7px 9px;
-  border: 1px solid var(--green);
-  border-radius: 7px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  resize: vertical;
-}
-
-@media (max-width: 768px) {
-  .tlm-bb-split {
-    grid-template-columns: 1fr;
-  }
-}
-.workspace-main.preview-mobile .tlm-bb-split {
-  grid-template-columns: 1fr !important;
-}
-
-/* ==================== 100% WIDTH DIAGRAMS/MEDIA, MODIFY, FULLSCREEN & PRINT IDENTITY HEADER ==================== */
-.media-item-card {
-  width: 100%;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 10px;
-  margin-bottom: 10px;
-}
-
-.media-img-full {
-  width: 100% !important;
-  max-width: 100% !important;
-  height: auto !important;
-  display: block;
-  border-radius: 8px;
-  background: #fff;
-}
-
-.media-toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-  flex-wrap: wrap;
-}
-
-.media-modify-form {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px dashed var(--border);
-  display: grid;
-  gap: 6px;
-}
-
-/* Fullscreen Lightbox */
-.lightbox-inner {
-  position: relative;
-  width: 96vw;
-  max-width: 1100px;
-  max-height: 92vh;
-  background: #0d0d0d;
-  color: #fff;
-  border-radius: 14px;
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-}
-.lightbox-close {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  background: rgba(255, 255, 255, 0.16);
-  color: #fff;
-  border-color: rgba(255, 255, 255, 0.35);
-  z-index: 5;
-}
-.lightbox-content {
-  width: 100%;
-  max-height: 78vh;
-  display: grid;
-  place-items: center;
-  overflow: auto;
-}
-.lightbox-content img {
-  width: 100%;
-  max-height: 76vh;
-  object-fit: contain;
-  background: #fff;
-  border-radius: 8px;
-}
-.lightbox-caption {
-  margin: 10px 0 0;
-  font-size: 0.9rem;
-  opacity: 0.85;
-  text-align: center;
-}
-
-/* Print Identity Header (A4 Portrait) */
-.print-identity-header {
-  border: 2px solid #111;
-  border-radius: 8px;
-  padding: 12px 14px;
-  margin-bottom: 16px;
-  background: #fff;
-  color: #000;
-  break-inside: avoid;
-}
-.print-id-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  border-bottom: 1px solid #bbb;
-  padding-bottom: 8px;
-  margin-bottom: 8px;
-  gap: 10px;
-}
-.print-id-brand {
-  font-size: 1.05rem;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-}
-.print-id-badge {
-  font-size: 0.72rem;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  border: 1px solid #111;
-  padding: 2px 8px;
-  border-radius: 999px;
-}
-.print-id-title {
-  margin: 0 0 6px;
-  font-size: 1.2rem;
-}
-.print-id-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 18px;
-  font-size: 0.85rem;
-  color: #222;
 }
