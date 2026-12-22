@@ -981,8 +981,11 @@ async function adminDeleteSharedItem(colName, itemId) {
     await deleteDoc(doc(db, colName, itemId));
     await Promise.all([loadAllSharedCollections(), loadPortalStatsAndPublicShowcase()]);
     showToast("Deleted by Admin.");
-  } catch (err) { showToast(`Delete failed: ${err.message}`); }
-}
+  } catch (err) {
+    const lowerEmail = (state.user?.email || "").toLowerCase();
+    showToast(`Delete failed: ${err.message} (Email: ${lowerEmail})`);
+    console.error("Admin delete error:", err, "User email:", lowerEmail);
+  }
 
 async function loadSavedItems() {
   if (!db || !state.user) return;
@@ -2031,26 +2034,50 @@ const TEXTBOOK_L6_SCHEMA = {
   type: "OBJECT",
   properties: {
     book_summary: { type: "STRING" },
-    introduction_welcome: {
-      type: "OBJECT",
-      properties: { heading: { type: "STRING" }, welcome_message: { type: "STRING" }, highlights: { type: "ARRAY", items: { type: "STRING" } } },
-      required: ["heading", "welcome_message", "highlights"]
-    },
     units: {
       type: "ARRAY",
       items: {
         type: "OBJECT",
         properties: {
-          unit_number: { type: "STRING" }, unit_title: { type: "STRING" }, from_page: { type: "INTEGER" }, to_page: { type: "INTEGER" },
-          summary: { type: "STRING" }, key_concepts: { type: "ARRAY", items: { type: "STRING" } },
-          los: { type: "ARRAY", items: { type: "STRING" } }, cos: { type: "ARRAY", items: { type: "STRING" } }
+          unit_number: { type: "STRING" }, unit_title: { type: "STRING" },
+          from_page: { type: "INTEGER" }, to_page: { type: "INTEGER" },
+          chapter_intro: {
+            type: "OBJECT",
+            properties: {
+              heading: { type: "STRING" },
+              welcome_message: { type: "STRING" },
+              highlights: { type: "ARRAY", items: { type: "STRING" } }
+            },
+            required: ["heading", "welcome_message", "highlights"]
+          },
+          summary: { type: "STRING" },
+          key_concepts: { type: "ARRAY", items: { type: "STRING" } },
+          los: { type: "ARRAY", items: { type: "STRING" } },
+          cos: { type: "ARRAY", items: { type: "STRING" } }
         },
-        required: ["unit_number", "unit_title", "from_page", "to_page", "summary", "key_concepts", "los", "cos"]
+        required: ["unit_number", "unit_title", "from_page", "to_page", "chapter_intro", "summary", "key_concepts", "los", "cos"]
       }
     }
   },
-  required: ["book_summary", "introduction_welcome", "units"]
+  required: ["book_summary", "units"]
 };
+
+async function computePdfHash(arrayBuffer) {
+  const hashBuf = await crypto.subtle.digest("SHA-256", arrayBuffer);
+  return Array.from(new Uint8Array(hashBuf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function findDuplicateTextbook(pdfHash, fileName, fileSize) {
+  const checkList = [
+    ...state.textbooks,
+    ...state.savedItems.filter((s) => s.savedType === "textbook").map((s) => s.payload)
+  ].filter(Boolean);
+
+  return checkList.find((b) =>
+    (pdfHash && b.pdfHash && b.pdfHash === pdfHash) ||
+    (fileName && fileSize && b.pdfFileName === fileName && Number(b.pdfFileSize) === Number(fileSize))
+  ) || null;
+}
 
 async function compressImageFileToPart(file, maxWidth = 1150) {
   return new Promise((resolve, reject) => {
@@ -2079,25 +2106,42 @@ async function renderPdfPagesToImages(pdf, startPage, endPage, statusEl) {
 }
 
 async function handlePdfFileSelected(file) {
-  const upBox = $("#tb-upload-success"), errEl = $("#tb-error");
-  errEl.classList.add("hidden"); upBox.classList.remove("hidden");
-  upBox.textContent = `Loading "${file.name}"...`;
+  const upBox = $("#tb-upload-success"), errEl = $("#tb-error"), waitBox = $("#tb-please-wait");
+  errEl.classList.add("hidden"); upBox.classList.add("hidden");
+  waitBox.classList.remove("hidden");
+  $("#tb-please-wait-text").textContent = `Checking "${file.name}" and reading PDF pages...`;
 
   state.tbUnitsConfirmed = false;
   state.tbDetectedUnits = [];
+  state.tbLoadedPdf = null;
   $("#tb-step4-wrap")?.classList.add("hidden");
+  $("#tb-step5-wrap")?.classList.add("hidden");
 
   try {
+    const arrayBuffer = await file.arrayBuffer();
+    const pdfHash = await computePdfHash(arrayBuffer);
+
+    // Block uploading the same PDF if already Saved or Shared to All
+    const dup = findDuplicateTextbook(pdfHash, file.name, file.size);
+    if (dup) {
+      $("#tb-pdf-file").value = "";
+      waitBox.classList.add("hidden");
+      errEl.textContent = `This PDF is already saved or shared ("${dup.title}"). Uploading the same PDF again is not allowed.`;
+      errEl.classList.remove("hidden");
+      showToast("Duplicate PDF blocked!");
+      return;
+    }
+
     const pdfjsLib = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.8.69/build/pdf.min.mjs");
     pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.8.69/build/pdf.worker.min.mjs";
-    const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
     const metaInfo = await pdf.getMetadata().catch(() => null);
     const metaTitle = (metaInfo?.info?.Title || "").trim();
 
     const pagesText = []; let totalChars = 0;
     const maxRead = Math.min(pdf.numPages, 160);
     for (let p = 1; p <= maxRead; p++) {
-      upBox.textContent = `Reading PDF page ${p} / ${pdf.numPages}...`;
+      $("#tb-please-wait-text").textContent = `Reading PDF page ${p} of ${pdf.numPages}...`;
       const tc = await (await pdf.getPage(p)).getTextContent();
       const str = tc.items.map((it) => it.str).join(" ");
       if (p <= 15) totalChars += str.replace(/\s+/g, "").length;
@@ -2105,11 +2149,16 @@ async function handlePdfFileSelected(file) {
     }
 
     const isScanned = totalChars < 300;
-    state.tbLoadedPdf = { file, pdf, numPages: pdf.numPages, pagesText, isScanned, metaTitle };
+    state.tbLoadedPdf = {
+      file, pdf, numPages: pdf.numPages, pagesText, isScanned, metaTitle,
+      pdfHash, pdfFileName: file.name, pdfFileSize: file.size
+    };
+
+    upBox.classList.remove("hidden");
     upBox.textContent = `✅ Successful Uploading: ${file.name} (${pdf.numPages} PDF pages${isScanned ? " • Scanned/Vision mode" : ""})`;
     await detectTitleAndUnitsFromPdf();
   } catch (err) {
-    upBox.classList.add("hidden");
+    waitBox.classList.add("hidden");
     errEl.textContent = `PDF upload error: ${err.message}`;
     errEl.classList.remove("hidden");
   }
@@ -2134,11 +2183,15 @@ function refinePdfPageNumbersFromBody(pagesText, units, numPages) {
 async function detectTitleAndUnitsFromPdf() {
   if (!state.tbLoadedPdf) return;
   const { pdf, numPages, pagesText, isScanned, metaTitle, file } = state.tbLoadedPdf;
-  const statusEl = $("#tb-status"), errEl = $("#tb-error");
-  errEl.classList.add("hidden"); statusEl.classList.remove("hidden");
-  statusEl.textContent = "Detecting Book Title, Units & PDF Page Numbers...";
+  const waitBox = $("#tb-please-wait"), errEl = $("#tb-error");
+  errEl.classList.add("hidden");
+  waitBox.classList.remove("hidden");
+  $("#tb-please-wait-text").textContent = "Please wait — auto-detecting Book Title, Units & PDF Page Numbers...";
 
   state.tbUnitsConfirmed = false;
+  $("#tb-step5-wrap")?.classList.add("hidden");
+  if ($("#tb-confirm-units-btn")) $("#tb-confirm-units-btn").disabled = false;
+  if ($("#tb-reextract-units-btn")) $("#tb-reextract-units-btn").disabled = false;
   if ($("#tb-units-verified-badge")) {
     $("#tb-units-verified-badge").textContent = "Pending Verification";
     $("#tb-units-verified-badge").className = "tangerine-badge";
@@ -2152,7 +2205,7 @@ async function detectTitleAndUnitsFromPdf() {
 
     let parts = [];
     if (isScanned) {
-      parts = await renderPdfPagesToImages(pdf, startP, Math.min(endP, startP + 7), statusEl);
+      parts = await renderPdfPagesToImages(pdf, startP, Math.min(endP, startP + 7), $("#tb-please-wait-text"));
     } else {
       const openingText = pagesText.slice(startP - 1, endP).map((s) => `\n--- PDF Page ${s.page} ---\n${s.text}`).join("");
       parts = [{ text: openingText.slice(0, 60000) }];
@@ -2173,7 +2226,7 @@ async function detectTitleAndUnitsFromPdf() {
     if (res.detected_title && $("#tb-title")) $("#tb-title").value = res.detected_title;
 
     let units = (res.units || []).map((u) => ({
-      checked: true,
+      checked: false,
       unit_number: String(u.unit_number || "").trim(),
       unit_title: String(u.unit_title || "").trim(),
       from_page: Math.max(1, Math.min(numPages, Number(u.from_page) || 1)),
@@ -2184,16 +2237,17 @@ async function detectTitleAndUnitsFromPdf() {
 
     state.tbDetectedUnits = units;
     $("#tb-step4-wrap")?.classList.remove("hidden");
-    renderDetectedUnitsChecklist();
-    showToast(`Detected "${$("#tb-title")?.value}" with ${units.length} unit(s). Verify & Confirm!`);
+    renderDetectedUnitsForStep4();
+    showToast(`Detected "${$("#tb-title")?.value}" — verify page numbers and confirm!`);
   } catch (err) {
     errEl.textContent = err.message; errEl.classList.remove("hidden");
   } finally {
-    statusEl.classList.add("hidden");
+    waitBox.classList.add("hidden");
   }
 }
 
-function renderDetectedUnitsChecklist() {
+// Step 4: Verify Units & PDF From/To Page Numbers ONLY (NO checkboxes before confirmation!)
+function renderDetectedUnitsForStep4() {
   const box = $("#tb-detected-units-list"); if (!box) return;
   box.innerHTML = "";
   if (!state.tbDetectedUnits.length) {
@@ -2206,7 +2260,6 @@ function renderDetectedUnitsChecklist() {
     row.className = "unit-verify-row";
     row.innerHTML = `
       <div class="unit-verify-top">
-        <input type="checkbox" class="du-cb" ${u.checked ? "checked" : ""}/>
         <input type="text" class="inline-edit-input du-num" value="${escapeHtml(u.unit_number)}" style="width:62px" title="Unit No"/>
         <input type="text" class="inline-edit-input du-title" value="${escapeHtml(u.unit_title)}" style="flex:1;min-width:140px" title="Unit Title"/>
       </div>
@@ -2219,19 +2272,10 @@ function renderDetectedUnitsChecklist() {
       </div>
       <div class="pdf-peek-box hidden"></div>`;
 
-    const unconfirm = () => {
-      state.tbUnitsConfirmed = false;
-      if ($("#tb-units-verified-badge")) {
-        $("#tb-units-verified-badge").textContent = "Pending Verification";
-        $("#tb-units-verified-badge").className = "tangerine-badge";
-      }
-    };
-
-    row.querySelector(".du-cb").addEventListener("change", (e) => { u.checked = e.target.checked; unconfirm(); });
-    row.querySelector(".du-num").addEventListener("input", (e) => { u.unit_number = e.target.value; unconfirm(); });
-    row.querySelector(".du-title").addEventListener("input", (e) => { u.unit_title = e.target.value; unconfirm(); });
-    row.querySelector(".du-from").addEventListener("input", (e) => { u.from_page = Number(e.target.value) || 1; unconfirm(); });
-    row.querySelector(".du-to").addEventListener("input", (e) => { u.to_page = Number(e.target.value) || u.from_page; unconfirm(); });
+    row.querySelector(".du-num").addEventListener("input", (e) => { u.unit_number = e.target.value; });
+    row.querySelector(".du-title").addEventListener("input", (e) => { u.unit_title = e.target.value; });
+    row.querySelector(".du-from").addEventListener("input", (e) => { u.from_page = Number(e.target.value) || 1; });
+    row.querySelector(".du-to").addEventListener("input", (e) => { u.to_page = Number(e.target.value) || u.from_page; });
 
     row.querySelector(".du-peek-btn").addEventListener("click", async () => {
       const peekBox = row.querySelector(".pdf-peek-box");
@@ -2253,6 +2297,25 @@ function renderDetectedUnitsChecklist() {
   });
 }
 
+// Step 5: Shown ONLY AFTER one-time confirmation
+function renderStep5UnitSelector() {
+  const wrap = $("#tb-step5-wrap"), list = $("#tb-select-units-list");
+  if (!wrap || !list) return;
+  wrap.classList.remove("hidden");
+  list.innerHTML = "";
+  state.tbDetectedUnits.forEach((u) => {
+    const row = document.createElement("div");
+    row.className = "co-check-row";
+    row.innerHTML = `
+      <label class="co-check-label">
+        <input type="checkbox" class="s5-unit-cb" ${u.checked ? "checked" : ""}/>
+        <span><strong>Unit ${escapeHtml(u.unit_number)}:</strong> ${escapeHtml(u.unit_title)} <small class="muted">(PDF Pages ${u.from_page}–${u.to_page})</small></span>
+      </label>`;
+    row.querySelector(".s5-unit-cb").addEventListener("change", (e) => { u.checked = e.target.checked; });
+    list.appendChild(row);
+  });
+}
+
 async function handleTextbookSubmit(e) {
   e.preventDefault();
   const statusEl = $("#tb-status"), errEl = $("#tb-error");
@@ -2263,36 +2326,35 @@ async function handleTextbookSubmit(e) {
 
   try {
     statusEl.classList.remove("hidden");
-    let parts = [], selectedUnitSummary = "";
+    let parts = [], selectedUnitSummary = "", pdfMeta = {};
 
     if (sourceType === "pdf") {
       if (!state.tbLoadedPdf) throw new Error("Please select and upload a PDF file first.");
-      if (!state.tbUnitsConfirmed) throw new Error("Please verify and click 'Confirm Selected Units & PDF Page Numbers' first.");
-      const picked = state.tbDetectedUnits.filter((u) => u.checked);
-      if (!picked.length) throw new Error("Select at least one Unit to extract.");
+      const dup = findDuplicateTextbook(state.tbLoadedPdf.pdfHash, state.tbLoadedPdf.pdfFileName, state.tbLoadedPdf.pdfFileSize);
+      if (dup) throw new Error(`This PDF is already saved or shared ("${dup.title}").`);
+      if (!state.tbUnitsConfirmed) throw new Error("Please confirm Step 4 (Units & PDF Page Numbers) first.");
 
-      const { pdf, pagesText, isScanned, numPages } = state.tbLoadedPdf;
-      const firstFrom = Math.min(...picked.map((u) => u.from_page));
-      const introEnd = Math.max(1, Math.min(firstFrom - 1, 6));
+      const picked = state.tbDetectedUnits.filter((u) => u.checked);
+      if (!picked.length) throw new Error("Please select at least one Unit in Step 5 to extract.");
+
+      const { pdf, pagesText, isScanned, numPages, pdfHash, pdfFileName, pdfFileSize } = state.tbLoadedPdf;
+      pdfMeta = { pdfHash, pdfFileName, pdfFileSize };
 
       if (isScanned) {
-        statusEl.textContent = "Converting Introduction & selected unit pages for Vision AI...";
-        const introImgs = await renderPdfPagesToImages(pdf, 1, Math.min(introEnd, 3), statusEl);
-        parts.push({ text: "INTRODUCTION / WELCOME PAGES:" }, ...introImgs);
+        statusEl.textContent = "Converting selected chapters for Vision AI...";
         for (const u of picked) {
-          const endCap = Math.min(u.to_page, u.from_page + 6, numPages);
+          const endCap = Math.min(u.to_page, u.from_page + 7, numPages);
           const uImgs = await renderPdfPagesToImages(pdf, u.from_page, endCap, statusEl);
-          parts.push({ text: `UNIT ${u.unit_number}: ${u.unit_title} (PDF Pages ${u.from_page}-${u.to_page}):` }, ...uImgs);
+          parts.push({ text: `CHAPTER / UNIT ${u.unit_number}: ${u.unit_title} (PDF Pages ${u.from_page}-${u.to_page}):` }, ...uImgs);
         }
       } else {
-        const introText = pagesText.slice(0, introEnd).map((s) => `\n--- PDF Page ${s.page} ---\n${s.text}`).join("");
         let unitsText = "";
         picked.forEach((u) => {
           const slice = pagesText.slice(u.from_page - 1, Math.min(numPages, u.to_page));
-          unitsText += `\n=== UNIT ${u.unit_number}: ${u.unit_title} (PDF Pages ${u.from_page}-${u.to_page}) ===\n` +
+          unitsText += `\n=== CHAPTER / UNIT ${u.unit_number}: ${u.unit_title} (PDF Pages ${u.from_page}-${u.to_page}) ===\n` +
             slice.map((s) => `\n--- PDF Page ${s.page} ---\n${s.text}`).join("");
         });
-        parts = [{ text: `INTRODUCTION / WELCOME PAGES:\n${introText.slice(0, 18000)}\n\nSELECTED UNITS CONTENT:\n${unitsText.slice(0, 110000)}` }];
+        parts = [{ text: unitsText.slice(0, 125000) }];
       }
       selectedUnitSummary = picked.map((u) => `Unit ${u.unit_number}: ${u.unit_title} (PDF Pages ${u.from_page}-${u.to_page})`).join("\n");
     } else {
@@ -2302,18 +2364,20 @@ async function handleTextbookSubmit(e) {
       parts = await Promise.all(files.map((f) => compressImageFileToPart(f)));
     }
 
-    statusEl.textContent = "Extracting Introduction / Welcome Page, Units, LOs & COs...";
+    statusEl.textContent = "Extracting Chapter Introduction / Welcome Page, LOs & COs...";
     const extracted = await callBackend({
       taskType: "accurate",
       systemPrompt:
         "You are an expert SCERT/NCERT curriculum analyzer. " +
-        "1) Extract introduction_welcome (heading, welcome_message / foreword to teachers & students, and key highlights from the opening pages). " +
-        "2) For EVERY selected unit, preserve its unit_number, unit_title, from_page, to_page, write a thorough summary, key_concepts, ALL Learning Outcomes (los, prefixed like 'LO1: ...'), and ALL Concept/Course Outcomes (cos, prefixed like 'CO1: ...').",
+        "For EACH selected chapter/unit, extract:\n" +
+        "1) chapter_intro: the Chapter's own Introduction / Welcome Page (the opening introductory text, motivational story, discussion hook, or overview at the start of that chapter), with heading, welcome_message, and key highlights[].\n" +
+        "2) summary & key_concepts.\n" +
+        "3) ALL Learning Outcomes (los, e.g. 'LO1: ...') and ALL Concept/Course Outcomes (cos, e.g. 'CO1: ...') for that chapter.",
       parts: [{
         text: `Title: ${title}\nClass: ${ctx.classLevel}\nSubject: ${ctx.subject}\nMedium: ${ctx.medium}\n` +
           (selectedUnitSummary ? `Selected Units:\n${selectedUnitSummary}\n` : "") +
           (extraNotes ? `Instructions:\n${extraNotes}\n` : "") +
-          "Extract Introduction/Welcome Page, all LOs, and all COs clearly."
+          "Extract each selected chapter's Introduction/Welcome Page, all LOs, and all COs clearly."
       }, ...parts],
       responseSchema: TEXTBOOK_L6_SCHEMA
     });
@@ -2324,8 +2388,8 @@ async function handleTextbookSubmit(e) {
       id: `book_${Date.now()}`, createdAt: new Date().toISOString(),
       classLevel: ctx.classLevel, subject: ctx.subject, medium: ctx.medium, title,
       sourceType: sourceType === "pdf" ? "PDF" : "Images",
+      ...pdfMeta,
       book_summary: extracted.book_summary || "",
-      introduction_welcome: extracted.introduction_welcome || { heading: "Introduction / Welcome", welcome_message: "", highlights: [] },
       units: extracted.units, isDraft: true,
       authorId: state.user.uid, authorName: state.profile.name || state.user.email, authorSchool: state.profile.school || ""
     };
@@ -2338,6 +2402,22 @@ async function handleTextbookSubmit(e) {
   } finally {
     statusEl.classList.add("hidden"); btn.disabled = false;
   }
+}
+
+function resetTextbookExtractorForm() {
+  state.tbLoadedPdf = null;
+  state.tbDetectedUnits = [];
+  state.tbUnitsConfirmed = false;
+  state.tbExtractedVerified = false;
+  if ($("#tb-pdf-file")) $("#tb-pdf-file").value = "";
+  if ($("#tb-title")) $("#tb-title").value = "";
+  if ($("#tb-toc-pages-hint")) $("#tb-toc-pages-hint").value = "";
+  $("#tb-upload-success")?.classList.add("hidden");
+  $("#tb-step4-wrap")?.classList.add("hidden");
+  $("#tb-step5-wrap")?.classList.add("hidden");
+  $("#tb-detail-card")?.classList.add("hidden");
+  if ($("#tb-confirm-units-btn")) $("#tb-confirm-units-btn").disabled = false;
+  if ($("#tb-reextract-units-btn")) $("#tb-reextract-units-btn").disabled = false;
 }
 
 function renderSelectedTextbook(book, isEditableDraft = false) {
@@ -2353,52 +2433,13 @@ function renderSelectedTextbook(book, isEditableDraft = false) {
     if ($("#tb-publish-btn")) $("#tb-publish-btn").disabled = !verifyCb.checked;
   }
 
-  const introBox = $("#tb-intro-editor-box");
-  if (introBox) {
-    const intro = book.introduction_welcome;
-    if (intro && (intro.welcome_message || intro.highlights?.length || isEditableDraft)) {
-      introBox.innerHTML = `
-        <div class="welcome-intro-card">
-          <div class="toolbar-top" style="margin-bottom:4px">
-            <h4 style="margin:0;color:var(--tangerine)">👋 ${escapeHtml(intro.heading || "Introduction / Welcome Page")}</h4>
-            <div class="action-bar">
-              <button type="button" class="icon-btn sm" id="intro-edit-btn" title="Modify Intro">✏️</button>
-              <button type="button" class="icon-btn sm" id="intro-del-btn" title="Delete Intro">🗑️</button>
-            </div>
-          </div>
-          <p style="margin:4px 0">${escapeHtml(intro.welcome_message || "")}</p>
-          ${(intro.highlights || []).length ? `<ul style="margin:4px 0;padding-left:18px">${intro.highlights.map((h) => `<li>${escapeHtml(h)}</li>`).join("")}</ul>` : ""}
-          <div id="intro-edit-form" class="hidden mt-sm">
-            <input type="text" id="intro-edit-head" class="inline-edit-input" value="${escapeHtml(intro.heading || "")}" placeholder="Heading"/>
-            <textarea id="intro-edit-msg" class="inline-edit-area mt-sm" placeholder="Welcome message...">${escapeHtml(intro.welcome_message || "")}</textarea>
-            <textarea id="intro-edit-hl" class="inline-edit-area mt-sm" placeholder="Highlights (one per line)">${escapeHtml((intro.highlights || []).join("\n"))}</textarea>
-            <button type="button" id="intro-save-btn" class="btn btn-primary btn-sm mt-sm">Save Intro</button>
-          </div>
-        </div>`;
-      introBox.querySelector("#intro-edit-btn").addEventListener("click", () => introBox.querySelector("#intro-edit-form").classList.toggle("hidden"));
-      introBox.querySelector("#intro-del-btn").addEventListener("click", () => { book.introduction_welcome = null; renderSelectedTextbook(book, isEditableDraft); });
-      introBox.querySelector("#intro-save-btn").addEventListener("click", () => {
-        book.introduction_welcome = {
-          heading: introBox.querySelector("#intro-edit-head").value.trim() || "Introduction / Welcome",
-          welcome_message: introBox.querySelector("#intro-edit-msg").value.trim(),
-          highlights: introBox.querySelector("#intro-edit-hl").value.split("\n").map((x) => x.trim()).filter(Boolean)
-        };
-        renderSelectedTextbook(book, isEditableDraft); showToast("Introduction updated!");
-      });
-    } else {
-      introBox.innerHTML = `<button type="button" id="add-intro-btn" class="btn btn-outline btn-sm">+ Add Introduction / Welcome Page</button>`;
-      introBox.querySelector("#add-intro-btn").addEventListener("click", () => {
-        book.introduction_welcome = { heading: "Introduction / Welcome", welcome_message: "Welcome to this unit.", highlights: [] };
-        renderSelectedTextbook(book, isEditableDraft);
-      });
-    }
-  }
-
   const container = $("#tb-units-preview"); if (!container) return;
   container.innerHTML = "";
   (book.units || []).forEach((u, uIdx) => {
     const uCard = document.createElement("div"); uCard.className = "unit-card";
     const pageTag = u.from_page ? ` (PDF Pages ${u.from_page}–${u.to_page || u.from_page})` : "";
+    const cIntro = u.chapter_intro;
+
     uCard.innerHTML = `
       <div class="toolbar-top" style="margin-bottom:4px">
         <h4 style="margin:0">Unit ${escapeHtml(u.unit_number)}: ${escapeHtml(u.unit_title)}${escapeHtml(pageTag)}</h4>
@@ -2407,6 +2448,29 @@ function renderSelectedTextbook(book, isEditableDraft = false) {
           <button type="button" class="icon-btn sm u-del-btn" title="Delete Unit">🗑️</button>
         </div>
       </div>
+
+      <!-- Chapter Intro / Welcome Page inside each Unit -->
+      <div class="ch-intro-slot mb-sm">
+        ${cIntro && (cIntro.welcome_message || cIntro.highlights?.length) ? `
+          <div class="welcome-intro-card">
+            <div class="toolbar-top" style="margin-bottom:4px">
+              <strong style="color:var(--tangerine)">👋 ${escapeHtml(cIntro.heading || "Chapter Introduction / Welcome")}</strong>
+              <div class="action-bar">
+                <button type="button" class="co-copy-btn ci-edit-btn" title="Modify Chapter Intro">✏️</button>
+                <button type="button" class="co-copy-btn ci-del-btn" title="Delete Chapter Intro">🗑️</button>
+              </div>
+            </div>
+            <p style="margin:4px 0;font-size:0.88rem">${escapeHtml(cIntro.welcome_message || "")}</p>
+            ${(cIntro.highlights || []).length ? `<ul style="margin:4px 0;padding-left:18px;font-size:0.85rem">${cIntro.highlights.map((h) => `<li>${escapeHtml(h)}</li>`).join("")}</ul>` : ""}
+            <div class="ci-edit-form hidden mt-sm">
+              <input type="text" class="inline-edit-input ci-head" value="${escapeHtml(cIntro.heading || "")}" placeholder="Chapter Intro Heading"/>
+              <textarea class="inline-edit-area ci-msg mt-sm" placeholder="Chapter Welcome / Intro text...">${escapeHtml(cIntro.welcome_message || "")}</textarea>
+              <textarea class="inline-edit-area ci-hl mt-sm" placeholder="Highlights (one per line)">${escapeHtml((cIntro.highlights || []).join("\n"))}</textarea>
+              <button type="button" class="btn btn-primary btn-sm mt-sm ci-save-btn">Save Chapter Intro</button>
+            </div>
+          </div>` : `<button type="button" class="btn btn-outline btn-sm add-ci-btn">+ Add Chapter Intro / Welcome</button>`}
+      </div>
+
       <p class="muted">${escapeHtml(u.summary || "")}</p>
       <div class="u-edit-box hidden mb-sm">
         <div class="form-grid-2">
@@ -2430,6 +2494,22 @@ function renderSelectedTextbook(book, isEditableDraft = false) {
         </div>
         <div class="co-rows-box"></div>
       </div>`;
+
+    // Chapter Intro Wire
+    uCard.querySelector(".ci-edit-btn")?.addEventListener("click", () => uCard.querySelector(".ci-edit-form").classList.toggle("hidden"));
+    uCard.querySelector(".ci-del-btn")?.addEventListener("click", () => { u.chapter_intro = null; renderSelectedTextbook(book, isEditableDraft); });
+    uCard.querySelector(".ci-save-btn")?.addEventListener("click", () => {
+      u.chapter_intro = {
+        heading: uCard.querySelector(".ci-head").value.trim() || "Chapter Introduction",
+        welcome_message: uCard.querySelector(".ci-msg").value.trim(),
+        highlights: uCard.querySelector(".ci-hl").value.split("\n").map((x) => x.trim()).filter(Boolean)
+      };
+      renderSelectedTextbook(book, isEditableDraft);
+    });
+    uCard.querySelector(".add-ci-btn")?.addEventListener("click", () => {
+      u.chapter_intro = { heading: "Chapter Introduction / Welcome", welcome_message: "Welcome to this chapter.", highlights: [] };
+      renderSelectedTextbook(book, isEditableDraft);
+    });
 
     uCard.querySelector(".u-mod-btn").addEventListener("click", () => uCard.querySelector(".u-edit-box").classList.toggle("hidden"));
     uCard.querySelector(".ue-save-btn").addEventListener("click", () => {
@@ -2793,6 +2873,7 @@ function init() {
     const isPdf = $("#tb-source-type").value === "pdf";
     $("#tb-pdf-file-wrap")?.classList.toggle("hidden", !isPdf);
     $("#tb-step4-wrap")?.classList.toggle("hidden", !isPdf || !state.tbDetectedUnits.length);
+    $("#tb-step5-wrap")?.classList.toggle("hidden", !isPdf || !state.tbUnitsConfirmed);
     $("#tb-images-group")?.classList.toggle("hidden", isPdf);
   };
   $("#tb-source-type")?.addEventListener("change", syncTbUploadUI);
@@ -2805,15 +2886,25 @@ function init() {
 
   $("#tb-reextract-units-btn")?.addEventListener("click", detectTitleAndUnitsFromPdf);
 
+  // One-time confirmation: lock Step 4 confirm button & reveal Step 5 unit selector
   $("#tb-confirm-units-btn")?.addEventListener("click", () => {
-    const checked = state.tbDetectedUnits.filter((u) => u.checked);
-    if (!checked.length) { showToast("Select at least one Unit."); return; }
+    if (!state.tbDetectedUnits.length) { showToast("No units detected yet."); return; }
     state.tbUnitsConfirmed = true;
+    $("#tb-confirm-units-btn").disabled = true;
+    $("#tb-reextract-units-btn").disabled = true;
+    $$("#tb-detected-units-list input").forEach((inp) => { inp.disabled = true; });
     if ($("#tb-units-verified-badge")) {
-      $("#tb-units-verified-badge").textContent = `✓ Confirmed (${checked.length} Unit${checked.length === 1 ? "" : "s"})`;
+      $("#tb-units-verified-badge").textContent = "✓ Confirmed";
       $("#tb-units-verified-badge").className = "green-badge";
     }
-    showToast("Units & PDF page numbers confirmed! Click Extract below.");
+    renderStep5UnitSelector();
+    showToast("Units & PDF page numbers confirmed! Now select the unit(s) in Step 5.");
+  });
+
+  $("#tb-select-all-units-btn")?.addEventListener("click", () => {
+    const allChecked = state.tbDetectedUnits.every((u) => u.checked);
+    state.tbDetectedUnits.forEach((u) => { u.checked = !allChecked; });
+    renderStep5UnitSelector();
   });
 
   $$(".tb-note-chip").forEach((chip) => {
@@ -2837,26 +2928,32 @@ function init() {
     const uNum = prompt("Unit Number (e.g., 4):") || String((state.selectedTextbook.units?.length || 0) + 1);
     const uTitle = prompt("Unit Title:");
     if (!uTitle || !uTitle.trim()) return;
-    state.selectedTextbook.units.push({ unit_number: uNum.trim(), unit_title: uTitle.trim(), summary: "", key_concepts: [], los: [], cos: [] });
+    state.selectedTextbook.units.push({
+      unit_number: uNum.trim(), unit_title: uTitle.trim(),
+      chapter_intro: { heading: "Chapter Introduction", welcome_message: "", highlights: [] },
+      summary: "", key_concepts: [], los: [], cos: []
+    });
     renderSelectedTextbook(state.selectedTextbook, true);
   });
 
   $("#tb-form")?.addEventListener("submit", handleTextbookSubmit);
   $("#tb-search")?.addEventListener("input", renderTextbooksList);
   $("#tb-download-btn")?.addEventListener("click", () => state.selectedTextbook && downloadTextbookSummary(state.selectedTextbook));
-  $("#tb-save-btn")?.addEventListener("click", () => {
+
+  $("#tb-save-btn")?.addEventListener("click", async () => {
     if (!state.selectedTextbook) return;
     const clean = { ...state.selectedTextbook, isDraft: false };
-    saveToPersonalLibrary("textbook", clean.title, clean);
+    await saveToPersonalLibrary("textbook", clean.title, clean);
   });
+
   $("#tb-publish-btn")?.addEventListener("click", async () => {
     if (!state.selectedTextbook) return;
     const toPublish = { ...state.selectedTextbook, isDraft: false, isPublic: true };
     await setDoc(doc(db, "textbooks", toPublish.id), toPublish);
-    state.selectedTextbook = toPublish;
     await Promise.all([loadAllSharedCollections(), loadPortalStatsAndPublicShowcase()]);
-    renderSelectedTextbook(toPublish, false);
-    showToast("Textbook & COs verified and shared to all users!");
+    resetTextbookExtractorForm();
+    $("#tb-shared-card")?.scrollIntoView({ behavior: "smooth" });
+    showToast("Textbook shared to Shared Textbooks!");
   });
 
   $("#tb-use-lesson-btn")?.addEventListener("click", () => { if (state.selectedTextbook) { $("#mp-book-select").value = state.selectedTextbook.id; populateMicroPlanUnits(); switchTab("lesson"); } });
