@@ -10,7 +10,7 @@
   <!-- ==================== LANDING HOME PAGE ==================== -->
   <section id="landing-view" class="landing-view">
     <div class="landing-container">
-      <!-- Single-Line Top Bar (Horizontal on Mobile, Tablet & Desktop) -->
+      <!-- Single-Line Top Bar -->
       <header class="home-topbar">
         <div class="home-brand">
           <div class="brand-logo lg">E</div>
@@ -98,12 +98,12 @@
         </div>
       </section>
 
-      <!-- Categorized Portal Showcase (Textbooks with Preview & Download + Units + Resources) -->
+      <!-- Categorized Portal Showcase -->
       <section class="home-showcase" aria-label="Shared Resources">
         <div class="showcase-header">
           <div>
             <h2 id="showcase-title">Teacher Shared Resources</h2>
-            <p class="muted" id="showcase-subtitle">Categorized by Class, Medium &amp; Subject — includes Textbooks, Units, Activities, Exams &amp; Plans.</p>
+            <p class="muted" id="showcase-subtitle">Categorized by Class, Medium &amp; Subject — includes Textbooks, Units, Media, Activities, Exams &amp; Plans.</p>
           </div>
           <div id="showcase-category-pills" class="chip-select-list"></div>
         </div>
@@ -190,7 +190,6 @@
     </div>
   </div>
 
-  
   <!-- ==================== FIRST-TIME & EDITABLE TEACHER PROFILE MODAL ==================== -->
   <div id="profile-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
     <div class="modal-card modal-wide">
@@ -227,12 +226,12 @@
         </div>
 
         <div class="form-grid-2 mt-md">
-          <div class="field pf-teacher-only"><label for="pf-name">Full Name</label><input id="pf-name" type="text" /></div>
-          <div class="field pf-teacher-only"><label for="pf-mobile">10-Digit Mobile No</label><input id="pf-mobile" type="tel" maxlength="10" inputmode="numeric" placeholder="9876543210" /></div>
+          <div class="field pf-teacher-only"><label for="pf-name">Full Name</label><input id="pf-name" type="text" required /></div>
+          <div class="field pf-teacher-only"><label for="pf-mobile">10-Digit Mobile No</label><input id="pf-mobile" type="tel" maxlength="10" inputmode="numeric" pattern="[0-9]{10}" placeholder="9876543210" required /></div>
           <div class="field pf-teacher-only"><label for="pf-email">Email (Locked)</label><input id="pf-email" type="email" readonly disabled /></div>
           <div class="field pf-teacher-only">
             <label for="pf-designation">Designation</label>
-            <select id="pf-designation">
+            <select id="pf-designation" required>
               <option value="">-- Select Designation --</option>
               <option value="LPST">LPST (Lower Primary)</option>
               <option value="UPST">UPST (Upper Primary)</option>
@@ -242,7 +241,7 @@
               <option value="Guest / Tutor">Guest Teacher / Tutor</option>
             </select>
           </div>
-          <div class="field pf-teacher-only"><label for="pf-school">School</label><input id="pf-school" type="text" /></div>
+          <div class="field pf-teacher-only"><label for="pf-school">School</label><input id="pf-school" type="text" required /></div>
           <div class="field"><label for="pf-medium">Preferred Medium</label><select id="pf-medium" required><option value="English">English</option><option value="Malayalam">Malayalam (മലയാളം)</option><option value="Bilingual">Bilingual</option></select></div>
         </div>
 
@@ -260,7 +259,7 @@
             By using this portal, you strictly agree <strong>NOT</strong> to upload, generate, or share any illegal, explicit, obscene, abusive, hateful, defamatory, or copyright-infringing text, images, audio, or video. All shared content is subject to Admin approval, and the submitting user bears <strong>sole legal responsibility</strong> for any content they upload or distribute. The portal administrator assumes zero legal liability for user-submitted material.
           </p>
           <label class="terms-agree-label">
-            <input type="checkbox" id="pf-agree-terms" />
+            <input type="checkbox" id="pf-agree-terms" required />
             <span><strong>I agree</strong> to the Terms &amp; Conditions and accept full responsibility for my content.</span>
           </label>
         </div>
@@ -268,7 +267,7 @@
         <div id="pf-error" class="error-banner hidden mt-sm" role="alert"></div>
 
         <div class="modal-actions">
-          <button type="submit" id="pf-submit-btn" class="btn btn-primary" style="width:100%">Save Profile &amp; Enter Portal →</button>
+          <button type="submit" id="pf-submit-btn" class="btn btn-primary" style="width:100%" disabled>Save Profile &amp; Enter Portal →</button>
         </div>
       </form>
     </div>
@@ -358,9 +357,9 @@
       </div>
     </header>
 
-    <!-- Main Workspace (Supports Admin Device Preview) -->
+    <!-- Main Workspace -->
     <div id="workspace-main" class="workspace-main">
-      <!-- Top-Left Same-Line Profile Context Bar + Admin Device Preview -->
+      <!-- Top-Left Same-Line Context Bar + Admin Controls -->
       <div class="context-bar no-print">
         <div class="context-inline-left">
           <span class="context-dot"></span>
@@ -371,10 +370,20 @@
             <option value="Bilingual">Bilingual</option>
           </select>
           <select id="ctx-class-subject-select" class="ctx-select" aria-label="Class and Subject"></select>
-          <small class="muted">(Change in Profile only)</small>
+          <small id="ctx-profile-only-note" class="muted">(Change in Profile only)</small>
+
+          <select id="ctx-admin-class" class="ctx-select hidden" aria-label="Admin Class Filter">
+            <option value="all">All Classes</option>
+            <option value="1">Class 1</option><option value="2">Class 2</option>
+            <option value="3">Class 3</option><option value="4">Class 4</option>
+            <option value="5">Class 5</option><option value="6">Class 6</option>
+            <option value="7">Class 7</option><option value="8">Class 8</option>
+            <option value="9">Class 9</option><option value="10">Class 10</option>
+            <option value="11">Class 11</option><option value="12">Class 12</option>
+          </select>
+          <input id="ctx-admin-subject" type="text" list="subject-suggestions" class="ctx-select hidden" style="min-width:155px" placeholder="All Subjects" aria-label="Admin Subject Filter" />
         </div>
 
-        <!-- Admin-Only Mobile & Tablet Preview Controls -->
         <div id="admin-preview-bar" class="admin-preview-bar hidden">
           <span class="tangerine-badge">Preview:</span>
           <button type="button" class="btn btn-outline btn-sm preview-mode-btn active" data-preview="desktop">🖥️ Desktop</button>
@@ -409,7 +418,7 @@
               <div id="mp-co-group" class="field mt-sm hidden">
                 <label>Select CO(s) <span class="muted">(Tip: Start with 1 CO for best depth)</span></label>
                 <div id="mp-co-list" class="co-checklist"></div>
-                <small class="muted">Already generated &amp; saved COs are hidden automatically.</small>
+                <small class="muted">Already generated, saved &amp; shared COs across all logins are hidden automatically.</small>
               </div>
 
               <div class="form-grid-2 mt-sm">
@@ -451,15 +460,13 @@
             </form>
           </div>
 
-          <!-- Right Column: Micro Plans Queue + Custom Media Players + Unit Plan Builder + Community -->
           <div>
-            <!-- Unit Micro Plans Workspace -->
             <section id="mp-unit-workspace" class="hidden">
               <div class="card no-print">
                 <div class="toolbar-top">
                   <div>
                     <h3 id="mp-unit-heading">Unit Micro Plans</h3>
-                    <p class="muted" id="mp-unit-sub">Edit or regenerate individual Micro Plans, then combine them into a Unit Plan.</p>
+                    <p class="muted" id="mp-unit-sub">Edit in-place, attach per-step media, or combine all COs into a Unit Plan.</p>
                   </div>
                   <span id="mp-unit-progress-badge" class="green-badge">0 Micro Plans</span>
                 </div>
@@ -469,15 +476,9 @@
                   </button>
                 </div>
               </div>
-
-              <!-- Custom Media Players Output (Video: Play/Pause only | Audio: Scroll text + Prev/PlayPause/Next) -->
-              <div id="mp-media-players-box" class="hidden"></div>
-
-              <!-- Generated Editable & Regeneratable Micro Plans -->
               <div id="mp-microplans-list"></div>
             </section>
 
-            <!-- Combined Unit Plan Card -->
             <section id="unit-plan-output-card" class="hidden">
               <div class="card no-print">
                 <div class="toolbar-top">
@@ -498,7 +499,6 @@
               <article id="unit-plan-body" class="card lesson-document"></article>
             </section>
 
-            <!-- Shared Micro & Unit Plans -->
             <div class="card no-print">
               <div class="section-header"><div><h3>Shared Micro &amp; Unit Plans</h3><p class="muted">Matching your active Class &amp; Subject</p></div></div>
               <input id="shared-lessons-search" type="search" placeholder="Search topic, unit, author..." class="mb-sm" />
@@ -621,7 +621,7 @@
       <section id="view-textbooks" class="tab-view">
         <div class="desktop-split">
           <div class="card">
-            <div class="section-header"><div><h2>📚 Textbooks &amp; CO Extractor</h2><p class="muted">Upload PDF or Images using Page Range or Unit name.</p></div></div>
+            <div class="section-header"><div><h2>📚 Textbooks &amp; CO Extractor</h2><p class="muted">Upload PDF or Images using Unit-wise extraction for best accuracy.</p></div></div>
             <form id="tb-form">
               <div class="field">
                 <label for="tb-source-type">1. Upload Format</label>
@@ -722,6 +722,7 @@
           <div id="saved-list" class="library-list"></div>
         </div>
       </section>
+
       <!-- ==================== TAB 6 (ADMIN): APPROVAL QUEUE ==================== -->
       <section id="view-approval" class="tab-view">
         <div class="card">
@@ -743,7 +744,7 @@
           <div class="section-header">
             <div>
               <h2>👥 Manage Users (Admin)</h2>
-              <p class="muted">Welcome new teachers via WhatsApp, manage communication, and grant Admin roles.</p>
+              <p class="muted">Welcome new teachers via WhatsApp, modify details, block/delete users, and grant Admin roles.</p>
             </div>
             <span id="users-count-badge" class="green-badge">0 users</span>
           </div>
@@ -772,6 +773,7 @@
     </nav>
   </div>
 
+  <!-- Shared Datalists -->
   <datalist id="subject-suggestions">
     <option value="Basic Science"></option><option value="Social Science"></option>
     <option value="Mathematics"></option><option value="English"></option>
@@ -794,16 +796,13 @@
   </datalist>
 
   <datalist id="unit-query-suggestions">
-    <option value="Unit 1"></option>
-    <option value="Unit 2"></option>
-    <option value="Unit 3"></option>
-    <option value="Unit 4"></option>
-    <option value="Unit 5"></option>
-    <option value="Chapter 1"></option>
-    <option value="Chapter 2"></option>
-    <option value="Chapter 3"></option>
+    <option value="Unit 1"></option><option value="Unit 2"></option>
+    <option value="Unit 3"></option><option value="Unit 4"></option>
+    <option value="Unit 5"></option><option value="Chapter 1"></option>
+    <option value="Chapter 2"></option><option value="Chapter 3"></option>
   </datalist>
 
+  <!-- Fullscreen Media Lightbox -->
   <div id="media-lightbox-modal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-label="Fullscreen Media">
     <div class="lightbox-inner">
       <button type="button" id="close-lightbox-btn" class="icon-btn circle lightbox-close" aria-label="Close Fullscreen">✕</button>
@@ -811,10 +810,13 @@
       <p id="lightbox-caption" class="lightbox-caption"></p>
     </div>
   </div>
-  
+
+  <!-- Dedicated A4 Print Container -->
   <div id="print-only-sheet" class="print-only-sheet"></div>
 
+  <!-- Toast Notifications -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
   <script type="module" src="app.js?v=25"></script>
 </body>
 </html>
