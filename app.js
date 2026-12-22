@@ -832,7 +832,8 @@ async function loadAdminCollections() {
     state.allUsers = users.sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
     renderUsersList();
   } catch (err) {
-    $("#users-list").innerHTML = `<div class="error-banner">Users load error: ${escapeHtml(err.message)}. Ensure your lowercase email is in Firestore Rules isAdmin() and published.</div>`;
+    const lowerEmail = (state.user?.email || "").toLowerCase();
+    $("#users-list").innerHTML = `<div class="error-banner">Users load error: ${escapeHtml(err.message)}<br/>Signed-in email: <strong>${escapeHtml(lowerEmail)}</strong> — make sure this exact lowercase email is in Firestore Rules <code>isRootAdmin()</code> and Published.</div>`;
   }
 }
 
@@ -949,8 +950,14 @@ function renderUsersList() {
       admBtn.addEventListener("click", async () => {
         const nextAdmin = !isAdm;
         if (!confirm(`${nextAdmin ? "Grant Admin access to" : "Remove Admin access from"} ${u.name || u.email}?`)) return;
+        if (nextAdmin) {
+          await setDoc(doc(db, "admins", u._docId), { email: u.email || "", grantedAt: new Date().toISOString() });
+        } else {
+          await deleteDoc(doc(db, "admins", u._docId));
+        }
         await setDoc(doc(db, "users", u._docId), { isAdmin: nextAdmin }, { merge: true });
-        u.isAdmin = nextAdmin; renderUsersList();
+        u.isAdmin = nextAdmin;
+        renderUsersList();
         showToast(`${u.name || u.email} is now ${nextAdmin ? "an Admin" : "a Teacher"}.`);
       });
     }
