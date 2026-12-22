@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 
 import * as fbCfg from "./firebase-config.js";
-const firebaseConfig = fbCfg.firebaseConfig;
+const firebaseConfig = fbCfg.firebaseConfig || fbCfg.default || null;
 const GENERATE_FUNCTION_URL = fbCfg.GENERATE_FUNCTION_URL || "";
 const ADMIN_EMAILS = Array.isArray(fbCfg.ADMIN_EMAILS) ? fbCfg.ADMIN_EMAILS : [];
 
@@ -606,8 +606,12 @@ function renderPublicPreviewBody() {
 
 // ==================== FIREBASE INIT ====================
 function initFirebase() {
-  if (!firebaseConfig?.apiKey || firebaseConfig.apiKey.startsWith("YOUR_")) {
-    showToast("Configure docs/firebase-config.js first.");
+  if (!firebaseConfig) {
+    showToast("firebaseConfig not exported in docs/firebase-config.js (add 'export const firebaseConfig').");
+    return;
+  }
+  if (!firebaseConfig.apiKey || firebaseConfig.apiKey.startsWith("YOUR_")) {
+    showToast("Replace placeholder apiKey in docs/firebase-config.js with your real Firebase Web API key.");
     return;
   }
 
