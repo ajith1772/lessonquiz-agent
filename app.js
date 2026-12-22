@@ -481,24 +481,68 @@ function renderShowcaseCategoryPills() {
   });
 }
 
+// ==================== UPDATED: DOWNLOAD TEXTBOOK SUMMARY (LEVEL 6) ====================
 function downloadTextbookSummary(book) {
-  const lines = [`${book.title} (Class ${book.classLevel} • ${book.subject} • ${book.medium})`, "", book.book_summary || "", ""];
-  if (book.introduction_welcome?.welcome_message) {
-    lines.push(`=== ${book.introduction_welcome.heading || "Introduction / Welcome"} ===`, book.introduction_welcome.welcome_message);
-    (book.introduction_welcome.highlights || []).forEach((h) => lines.push(`  * ${h}`));
-    lines.push("");
+  const lines = [
+    `${book.title} (Class ${book.classLevel} • ${book.subject} • ${book.medium})`,
+    `Uploaded by: ${book.authorName || "Teacher"}${book.authorSchool ? ` (${book.authorSchool})` : ""}`,
+    ""
+  ];
+
+  if (book.book_summary) {
+    lines.push("OVERALL BOOK SUMMARY:", book.book_summary, "");
   }
+
   (book.units || []).forEach((u) => {
-    lines.push(`=== Unit ${u.unit_number}: ${u.unit_title}${u.from_page ? ` (PDF Pages ${u.from_page}-${u.to_page})` : ""} ===`, u.summary || "");
-    if ((u.los || []).length) { lines.push("LOs:"); u.los.forEach((l) => lines.push(`  - ${l}`)); }
-    lines.push("COs:");
-    (u.cos || []).forEach((c) => lines.push(`  - ${c}`));
-    lines.push("");
+    const pageTag = u.from_page ? ` (PDF Pages ${u.from_page}–${u.to_page || u.from_page})` : "";
+    lines.push(`==================================================`);
+    lines.push(`UNIT ${u.unit_number}: ${u.unit_title}${pageTag}`);
+    lines.push(`==================================================`);
+
+    // Level 6: Chapter Intro / Welcome inside each unit
+    const ci = u.chapter_intro;
+    if (ci && (ci.welcome_message || ci.highlights?.length)) {
+      lines.push("");
+      lines.push(`[${ci.heading || "Chapter Introduction / Welcome"}]`);
+      if (ci.welcome_message) lines.push(ci.welcome_message);
+      if (ci.highlights?.length) {
+        lines.push("Highlights:");
+        ci.highlights.forEach((h) => lines.push(`  * ${h}`));
+      }
+    }
+
+    if (u.summary) {
+      lines.push("");
+      lines.push("Unit Summary:", u.summary);
+    }
+
+    if (u.key_concepts?.length) {
+      lines.push("");
+      lines.push("Key Concepts: " + u.key_concepts.join(", "));
+    }
+
+    if (u.los?.length) {
+      lines.push("");
+      lines.push("Learning Outcomes (LOs):");
+      u.los.forEach((lo) => lines.push(`  - ${lo}`));
+    }
+
+    if (u.cos?.length) {
+      lines.push("");
+      lines.push("Concept / Course Outcomes (COs):");
+      u.cos.forEach((co) => lines.push(`  - ${co}`));
+    }
+
+    lines.push("", "");
   });
+
   const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/plain;charset=utf-8;" });
-  const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
-  a.download = `${book.title.replace(/[^a-z0-9]+/gi, "_")}_Units_COs.txt`; a.click();
-  showToast("Textbook Units, LOs & COs downloaded!");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${(book.title || "Textbook").replace(/[^a-z0-9]+/gi, "_")}_Units_COs.txt`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  showToast("Textbook Units, Chapter Intros & COs downloaded!");
 }
 
 function extractSharedMediaShowcaseItems() {
@@ -604,19 +648,117 @@ function openPublicPreview(item) {
   $("#public-preview-modal").classList.remove("hidden");
 }
 
+// ==================== UPDATED: DOWNLOAD TEXTBOOK SUMMARY (LEVEL 6) ====================
+function downloadTextbookSummary(book) {
+  const lines = [
+    `${book.title} (Class ${book.classLevel} • ${book.subject} • ${book.medium})`,
+    `Uploaded by: ${book.authorName || "Teacher"}${book.authorSchool ? ` (${book.authorSchool})` : ""}`,
+    ""
+  ];
+
+  if (book.book_summary) {
+    lines.push("OVERALL BOOK SUMMARY:", book.book_summary, "");
+  }
+
+  (book.units || []).forEach((u) => {
+    const pageTag = u.from_page ? ` (PDF Pages ${u.from_page}–${u.to_page || u.from_page})` : "";
+    lines.push(`==================================================`);
+    lines.push(`UNIT ${u.unit_number}: ${u.unit_title}${pageTag}`);
+    lines.push(`==================================================`);
+
+    // Level 6: Chapter Intro / Welcome inside each unit
+    const ci = u.chapter_intro;
+    if (ci && (ci.welcome_message || ci.highlights?.length)) {
+      lines.push("");
+      lines.push(`[${ci.heading || "Chapter Introduction / Welcome"}]`);
+      if (ci.welcome_message) lines.push(ci.welcome_message);
+      if (ci.highlights?.length) {
+        lines.push("Highlights:");
+        ci.highlights.forEach((h) => lines.push(`  * ${h}`));
+      }
+    }
+
+    if (u.summary) {
+      lines.push("");
+      lines.push("Unit Summary:", u.summary);
+    }
+
+    if (u.key_concepts?.length) {
+      lines.push("");
+      lines.push("Key Concepts: " + u.key_concepts.join(", "));
+    }
+
+    if (u.los?.length) {
+      lines.push("");
+      lines.push("Learning Outcomes (LOs):");
+      u.los.forEach((lo) => lines.push(`  - ${lo}`));
+    }
+
+    if (u.cos?.length) {
+      lines.push("");
+      lines.push("Concept / Course Outcomes (COs):");
+      u.cos.forEach((co) => lines.push(`  - ${co}`));
+    }
+
+    lines.push("", "");
+  });
+
+  const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/plain;charset=utf-8;" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${(book.title || "Textbook").replace(/[^a-z0-9]+/gi, "_")}_Units_COs.txt`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  showToast("Textbook Units, Chapter Intros & COs downloaded!");
+}
+
+// ==================== UPDATED: RENDER PUBLIC PREVIEW BODY (LEVEL 6) ====================
 function renderPublicPreviewBody() {
-  const item = state.publicPreviewItem; if (!item) return;
-  const body = $("#pub-prev-body"), canFull = Boolean(state.user);
+  const item = state.publicPreviewItem;
+  if (!item) return;
+  const body = $("#pub-prev-body");
+  if (!body) return;
+  const canFull = Boolean(state.user);
 
   if (item.kind === "textbook") {
-    const b = item.raw, intro = b.introduction_welcome;
-    const introHtml = intro?.welcome_message
-      ? `<div class="welcome-intro-card mb-sm"><h4>👋 ${escapeHtml(intro.heading || "Introduction / Welcome")}</h4><p>${escapeHtml(intro.welcome_message)}</p>${(intro.highlights || []).length ? `<ul>${intro.highlights.map((h) => `<li>${escapeHtml(h)}</li>`).join("")}</ul>` : ""}</div>`
-      : "";
-    body.innerHTML = introHtml + `<p class="muted">${escapeHtml(b.book_summary)}</p>` + (b.units || []).map((u) => `
-      <div class="unit-card mb-sm"><h4>Unit ${escapeHtml(u.unit_number)}: ${escapeHtml(u.unit_title)}${u.from_page ? ` (PDF Pages ${u.from_page}–${u.to_page})` : ""}</h4><p class="muted">${escapeHtml(u.summary)}</p>
-      ${(u.los || []).map((l) => `<span class="co-chip" style="border-left-color:var(--green)">${escapeHtml(l)}</span>`).join("")}
-      ${(u.cos || []).map((c) => `<span class="co-chip">${escapeHtml(c)}</span>`).join("")}</div>`).join("");
+    const b = item.raw;
+    const unitsHtml = (b.units || []).map((u) => {
+      const pageTag = u.from_page ? ` (PDF Pages ${u.from_page}–${u.to_page || u.from_page})` : "";
+      const ci = u.chapter_intro;
+      const introHtml = ci && (ci.welcome_message || ci.highlights?.length) ? `
+        <div class="welcome-intro-card mb-sm">
+          <strong style="color:var(--tangerine)">👋 ${escapeHtml(ci.heading || "Chapter Introduction / Welcome")}</strong>
+          ${ci.welcome_message ? `<p style="margin:4px 0;font-size:0.88rem">${escapeHtml(ci.welcome_message)}</p>` : ""}
+          ${(ci.highlights || []).length ? `<ul style="margin:4px 0;padding-left:18px;font-size:0.85rem">${ci.highlights.map((h) => `<li>${escapeHtml(h)}</li>`).join("")}</ul>` : ""}
+        </div>` : "";
+
+      const losHtml = (u.los || []).length ? `
+        <div class="mt-sm">
+          <strong style="font-size:0.84rem;color:var(--green)">Learning Outcomes (LOs):</strong>
+          ${u.los.map((l) => `<span class="co-chip" style="border-left-color:var(--green)">${escapeHtml(l)}</span>`).join("")}
+        </div>` : "";
+
+      const cosHtml = (u.cos || []).length ? `
+        <div class="mt-sm">
+          <strong style="font-size:0.84rem;color:var(--tangerine)">Concept / Course Outcomes (COs):</strong>
+          ${u.cos.map((c) => `<span class="co-chip">${escapeHtml(c)}</span>`).join("")}
+        </div>` : "";
+
+      return `
+        <div class="unit-card mb-sm">
+          <h4>Unit ${escapeHtml(u.unit_number)}: ${escapeHtml(u.unit_title)}${escapeHtml(pageTag)}</h4>
+          ${introHtml}
+          ${u.summary ? `<p class="muted">${escapeHtml(u.summary)}</p>` : ""}
+          ${(u.key_concepts || []).length ? `<p class="muted" style="font-size:0.82rem"><strong>Key Concepts:</strong> ${escapeHtml(u.key_concepts.join(", "))}</p>` : ""}
+          ${losHtml}
+          ${cosHtml}
+        </div>`;
+    }).join("");
+
+    body.innerHTML = `
+      ${b.book_summary ? `<p class="muted mb-sm">${escapeHtml(b.book_summary)}</p>` : ""}
+      ${unitsHtml || `<p class="muted">No units available.</p>`}
+    `;
   } else if (item.kind === "media") {
     body.innerHTML = `<div id="pub-media-slot"></div>`;
     renderCustomMediaPlayersInto($("#pub-media-slot"), [item.raw], "pub-media-only", { canModify: false, canFullscreen: canFull });
@@ -631,8 +773,11 @@ function renderPublicPreviewBody() {
     });
   } else if (item.kind === "activity") {
     const act = item.raw.activity, hasW = act.interactive_html && act.interactive_html.trim().length > 20;
-    body.innerHTML = `<p><strong>Objective:</strong> ${escapeHtml(act.objective)}</p><div id="pub-sandbox-slot"></div>
-      <div class="lesson-section"><h4>Content</h4><pre style="white-space:pre-wrap;font-family:inherit">${escapeHtml(act.printable_content)}</pre></div>`;
+    body.innerHTML = `
+      <p><strong>Objective:</strong> ${escapeHtml(act.objective)}</p>
+      <div id="pub-sandbox-slot"></div>
+      <div class="lesson-section"><h4>Content</h4><pre style="white-space:pre-wrap;font-family:inherit">${escapeHtml(act.printable_content)}</pre></div>
+      <div class="lesson-section"><h4>Answer Key</h4><pre style="white-space:pre-wrap;font-family:inherit">${escapeHtml(act.answer_key)}</pre></div>`;
     if (hasW) {
       $("#pub-sandbox-slot").innerHTML = `<div class="sandbox-wrap no-print"><div class="sandbox-bar"><span>Interactive ${escapeHtml(item.kindLabel)}</span></div><iframe id="pub-iframe" class="sandbox-frame" sandbox="allow-scripts"></iframe></div>`;
       $("#pub-iframe").srcdoc = act.interactive_html;
@@ -650,7 +795,8 @@ function renderPublicPreviewBody() {
         </div>
         <div class="answer-box ${show ? "" : "hidden"}"><strong>Answer: ${escapeHtml(q.correct_answer)}</strong> ${q.explanation ? `— ${escapeHtml(q.explanation)}` : ""}</div></div>`).join("");
     } else {
-      body.innerHTML = (rec.paper.sections || []).map((s) => `<div class="lesson-section"><h4>${escapeHtml(s.section_name)}</h4>${(s.questions || []).map((q) => `<p><strong>${escapeHtml(q.q_no)}.</strong> ${escapeHtml(q.question)} <strong>[${escapeHtml(q.marks)}M]</strong></p><div class="answer-box ${show ? "" : "hidden"}">${escapeHtml(q.answer)}</div>`).join("")}</div>`).join("");
+      body.innerHTML = (rec.paper?.sections || []).map((s) => `
+        <div class="lesson-section"><h4>${escapeHtml(s.section_name)}</h4>${(s.questions || []).map((q) => `<p><strong>${escapeHtml(q.q_no)}.</strong> ${escapeHtml(q.question)} <strong>[${escapeHtml(q.marks)}M]</strong></p><div class="answer-box ${show ? "" : "hidden"}">${escapeHtml(q.answer)}</div>`).join("")}</div>`).join("");
     }
   }
 }
