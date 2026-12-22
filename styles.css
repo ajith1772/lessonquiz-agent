@@ -9,6 +9,7 @@
   --green-hover: #256628;
   --green-soft: #e8f5e9;
   --tangerine: #f57c00;
+  --tangerine-hover: #dc6e00;
   --tangerine-soft: #fff3e0;
   --whatsapp: #128c7e;
   --danger: #c62828;
@@ -383,109 +384,6 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
 .toast-container { position: fixed; bottom: 78px; right: 16px; z-index: 300; display: grid; gap: 8px; max-width: 330px; }
 .toast { background: var(--text); color: var(--bg); padding: 11px 15px; border-radius: 9px; font-size: 0.88rem; box-shadow: var(--shadow); }
 
-/* ==================== RESPONSIVE (MOBILE & TABLET) ==================== */
-@media (max-width: 959px) {
-  .landing-spacer { height: 24px; }
-  .quotes-two-col, .showcase-filters { grid-template-columns: 1fr; }
-  .bw-stats-grid.centered-stats { grid-template-columns: repeat(2, 1fr); }
-  .bw-stat-cell { border-left: none; border-top: 1px solid rgba(128, 128, 128, 0.25); padding: 10px 0 0; }
-  .bw-stat-cell:nth-child(1), .bw-stat-cell:nth-child(2) { border-top: none; padding-top: 0; }
-
-  .desktop-sidebar, .admin-preview-bar { display: none !important; }
-  .desktop-split { grid-template-columns: 1fr; }
-  .workspace-main { margin-left: 0; padding: 68px 12px 84px; }
-
-  .mobile-topbar {
-    position: fixed; top: 0; left: 0; right: 0; height: 56px; z-index: 95;
-    background: var(--surface); border-bottom: 1px solid var(--border);
-    padding: 0 12px; display: flex; flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: nowrap;
-  }
-  .mobile-brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
-
-  .mobile-bottom-nav {
-    position: fixed; bottom: 0; left: 0; right: 0; height: 64px; z-index: 95;
-    background: var(--surface); border-top: 1px solid var(--border);
-    display: grid; grid-template-columns: repeat(5, 1fr);
-  }
-  .mobile-bottom-nav.has-admin { grid-template-columns: repeat(7, 1fr); }
-  .mobile-bottom-nav.has-admin .mob-nav-btn span { font-size: 0.6rem; }
-  .mob-nav-btn {
-    border: none; background: transparent; color: var(--text-muted); font: inherit;
-    font-size: 0.7rem; font-weight: 600; display: flex; flex-direction: column;
-    align-items: center; justify-content: center; gap: 3px; cursor: pointer;
-  }
-  .mob-nav-btn.active { color: var(--green); }
-}
-
-@media (max-width: 768px) {
-  .lesson-step-grid-3, .tlm-bb-split { grid-template-columns: 1fr; }
-}
-
-@media (max-width: 600px) {
-  .form-grid-2, .options-grid, .unit-co-picker, .pair-row { grid-template-columns: 1fr; }
-  .home-subtitle { display: none; }
-}
-
-/* ==================== PRINT IDENTITY HEADER & A4 PORTRAIT PRINT ==================== */
-.print-only-sheet { display: none; }
-
-.print-identity-header {
-  border: 2px solid #111; border-radius: 8px; padding: 12px 14px;
-  margin-bottom: 16px; background: #fff; color: #000; break-inside: avoid;
-}
-.print-id-top { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #bbb; padding-bottom: 8px; margin-bottom: 8px; gap: 10px; }
-.print-id-badge { font-size: 0.72rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; border: 1px solid #111; padding: 2px 8px; border-radius: 999px; }
-.print-id-title { margin: 0 0 6px; font-size: 1.2rem; }
-
-.print-write-grid { display: grid; grid-template-columns: 1.2fr 1.3fr 0.75fr; gap: 18px; margin-top: 14px; }
-.print-write-field span { display: block; font-size: 0.82rem; font-weight: 700; color: #111; }
-.print-blank-line { border-bottom: 1.5px solid #222; height: 28px; width: 100%; }
-
-@page {
-  size: A4 portrait;
-  margin: 16mm 14mm;
-}
-
-@media print {
-  body { background: #fff !important; color: #000 !important; }
-  .desktop-sidebar, .mobile-topbar, .mobile-bottom-nav, .no-print, .toast-container, .modal-backdrop, .sandbox-bar { display: none !important; }
-  .workspace-main { margin: 0 !important; padding: 0 !important; border: none !important; max-width: none !important; }
-  .desktop-split { display: block !important; }
-  .card, .quiz-card { border: none !important; box-shadow: none !important; padding: 4px 0 !important; background: #fff !important; color: #000 !important; }
-
-  body.printing-shared-sheet #landing-view,
-  body.printing-shared-sheet #app-shell,
-  body.printing-shared-sheet .modal-backdrop,
-  body.printing-shared-sheet .toast-container { display: none !important; }
-  body.printing-shared-sheet .print-only-sheet,
-  body.printing-shared-sheet .print-only-sheet .card,
-  body.printing-shared-sheet .print-only-sheet .lesson-document {
-    display: block !important;
-    overflow: visible !important;
-    height: auto !important;
-    position: static !important;
-    background: #fff !important;
-    color: #000 !important;
-  }
-
-  .lesson-step-grid-3, .tlm-bb-split, .options-grid {
-    display: flex !important;
-    flex-wrap: wrap !important;
-    gap: 8px !important;
-  }
-  .lesson-step-grid-3 .step-col-box { flex: 1 1 30% !important; min-width: 160px; }
-  .tlm-bb-split .bb-subbox, .tlm-bb-split .tlm-subbox { flex: 1 1 46% !important; min-width: 200px; }
-  .lesson-step-card { break-inside: auto !important; page-break-inside: auto !important; }
-
-  .bb-subbox, .tlm-subbox, .cwsn-box, .homework-box, .quiz-card, .print-identity-header {
-    break-inside: avoid;
-    page-break-inside: avoid;
-  }
-  .unit-plan-break:not([data-mp-index="0"]) {
-    break-before: page;
-    page-break-before: always;
-  }
-}
 /* ==================== LEVEL 6: TEXTBOOK UNIT VERIFICATION & RIGHT-SIDE EDITOR ==================== */
 .tb-verify-box {
   background: var(--surface-alt);
@@ -589,7 +487,6 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
   border-left-color: var(--green);
 }
 
-/* ==================== LEVEL 6: PLEASE WAIT BOX & CHAPTER INTRO CARD ==================== */
 .please-wait-box {
   display: flex;
   align-items: center;
@@ -608,4 +505,108 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
 @keyframes pulse-wait {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.45; transform: scale(0.92); }
+}
+
+/* ==================== RESPONSIVE (MOBILE & TABLET) ==================== */
+@media (max-width: 959px) {
+  .landing-spacer { height: 24px; }
+  .quotes-two-col, .showcase-filters { grid-template-columns: 1fr; }
+  .bw-stats-grid.centered-stats { grid-template-columns: repeat(2, 1fr); }
+  .bw-stat-cell { border-left: none; border-top: 1px solid rgba(128, 128, 128, 0.25); padding: 10px 0 0; }
+  .bw-stat-cell:nth-child(1), .bw-stat-cell:nth-child(2) { border-top: none; padding-top: 0; }
+
+  .desktop-sidebar, .admin-preview-bar { display: none !important; }
+  .desktop-split { grid-template-columns: 1fr; }
+  .workspace-main { margin-left: 0; padding: 68px 12px 84px; }
+
+  .mobile-topbar {
+    position: fixed; top: 0; left: 0; right: 0; height: 56px; z-index: 95;
+    background: var(--surface); border-bottom: 1px solid var(--border);
+    padding: 0 12px; display: flex; flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: nowrap;
+  }
+  .mobile-brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
+
+  .mobile-bottom-nav {
+    position: fixed; bottom: 0; left: 0; right: 0; height: 64px; z-index: 95;
+    background: var(--surface); border-top: 1px solid var(--border);
+    display: grid; grid-template-columns: repeat(5, 1fr);
+  }
+  .mobile-bottom-nav.has-admin { grid-template-columns: repeat(7, 1fr); }
+  .mobile-bottom-nav.has-admin .mob-nav-btn span { font-size: 0.6rem; }
+  .mob-nav-btn {
+    border: none; background: transparent; color: var(--text-muted); font: inherit;
+    font-size: 0.7rem; font-weight: 600; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 3px; cursor: pointer;
+  }
+  .mob-nav-btn.active { color: var(--green); }
+}
+
+@media (max-width: 768px) {
+  .lesson-step-grid-3, .tlm-bb-split { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 600px) {
+  .form-grid-2, .options-grid, .unit-co-picker, .pair-row { grid-template-columns: 1fr; }
+  .home-subtitle { display: none; }
+}
+
+/* ==================== PRINT IDENTITY HEADER & A4 PORTRAIT PRINT ==================== */
+.print-only-sheet { display: none; }
+
+.print-identity-header {
+  border: 2px solid #111; border-radius: 8px; padding: 12px 14px;
+  margin-bottom: 16px; background: #fff; color: #000; break-inside: avoid;
+}
+.print-id-top { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #bbb; padding-bottom: 8px; margin-bottom: 8px; gap: 10px; }
+.print-id-badge { font-size: 0.72rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; border: 1px solid #111; padding: 2px 8px; border-radius: 999px; }
+.print-id-title { margin: 0 0 6px; font-size: 1.2rem; }
+
+.print-write-grid { display: grid; grid-template-columns: 1.2fr 1.3fr 0.75fr; gap: 18px; margin-top: 14px; }
+.print-write-field span { display: block; font-size: 0.82rem; font-weight: 700; color: #111; }
+.print-blank-line { border-bottom: 1.5px solid #222; height: 28px; width: 100%; }
+
+@page {
+  size: A4 portrait;
+  margin: 16mm 14mm;
+}
+
+@media print {
+  body { background: #fff !important; color: #000 !important; }
+  .desktop-sidebar, .mobile-topbar, .mobile-bottom-nav, .no-print, .toast-container, .modal-backdrop, .sandbox-bar { display: none !important; }
+  .workspace-main { margin: 0 !important; padding: 0 !important; border: none !important; max-width: none !important; }
+  .desktop-split { display: block !important; }
+  .card, .quiz-card { border: none !important; box-shadow: none !important; padding: 4px 0 !important; background: #fff !important; color: #000 !important; }
+
+  body.printing-shared-sheet #landing-view,
+  body.printing-shared-sheet #app-shell,
+  body.printing-shared-sheet .modal-backdrop,
+  body.printing-shared-sheet .toast-container { display: none !important; }
+  body.printing-shared-sheet .print-only-sheet,
+  body.printing-shared-sheet .print-only-sheet .card,
+  body.printing-shared-sheet .print-only-sheet .lesson-document {
+    display: block !important;
+    overflow: visible !important;
+    height: auto !important;
+    position: static !important;
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  .lesson-step-grid-3, .tlm-bb-split, .options-grid {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+  .lesson-step-grid-3 .step-col-box { flex: 1 1 30% !important; min-width: 160px; }
+  .tlm-bb-split .bb-subbox, .tlm-bb-split .tlm-subbox { flex: 1 1 46% !important; min-width: 200px; }
+  .lesson-step-card { break-inside: auto !important; page-break-inside: auto !important; }
+
+  .bb-subbox, .tlm-subbox, .cwsn-box, .homework-box, .quiz-card, .print-identity-header {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .unit-plan-break:not([data-mp-index="0"]) {
+    break-before: page;
+    page-break-before: always;
+  }
 }
