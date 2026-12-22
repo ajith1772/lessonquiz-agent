@@ -835,6 +835,7 @@ function getSelectedMicroCos() {
 }
 
 function updateCoDrivenFields() {
+  const ctx = getActiveContext();
   const book = state.textbooks.find((b) => b.id === $("#mp-book-select").value);
   const unit = book ? book.units[Number($("#mp-unit-select").value)] : null;
   const selectedCos = getSelectedMicroCos();
@@ -863,8 +864,7 @@ function updateCoDrivenFields() {
   const suggestions = new Set();
   selectedCos.forEach((co) => {
     const cleaned = co.replace(/^CO\s*\d+\s*[:.\-–]?\s*/i, "").trim();
-    const shortPhrase = cleaned.split(/[.;,]/)[0].trim().slice(0, 75);
-    if (shortPhrase) suggestions.add(shortPhrase);
+    if (cleaned) suggestions.add(cleaned);
   });
 
   if (unit?.key_concepts?.length) {
@@ -888,20 +888,35 @@ function updateCoDrivenFields() {
     topicBox.appendChild(btn);
   });
 
-  const shortTopic = cleanPrimary.split(/[.;,]/)[0].slice(0, 45);
-  [
-    `Attach Image: Labeled diagram of ${shortTopic}`,
-    `Attach Video: 2-min visual animation explaining ${shortTopic}`,
-    `Attach Audio: Quick recap / pronunciation clip on ${shortTopic}`,
-    `Hands-on Activity: Classroom model / worksheet for ${shortTopic}`
-  ].forEach((idea) => {
+  // Actionable YouTube & AI Image/Video Generation Guidance Chips
+  const shortTopic = cleanPrimary.split(/[.;,]/)[0].slice(0, 55);
+  const guideIdeas = [
+    {
+      label: `🎨 AI Image Prompt: Diagram/Blackboard flowchart for "${shortTopic}" (Class ${ctx.classLevel} ${ctx.subject})`,
+      text: `Include labeled blackboard diagram & visual chart for ${shortTopic}`
+    },
+    {
+      label: `🎬 AI Video Prompt: 2-min animated explanation of "${shortTopic}" with visual scenes & key terms`,
+      text: `Include 2-min visual animation video script & scene cues for ${shortTopic}`
+    },
+    {
+      label: `▶ YouTube Guide: Search "${shortTopic} Class ${ctx.classLevel} ${ctx.subject} ${ctx.medium} animation"`,
+      text: `Find YouTube video explaining ${shortTopic} for Class ${ctx.classLevel}`
+    },
+    {
+      label: `🧪 Hands-on TLM: Flashcards, real specimens & quick activity sheet on "${shortTopic}"`,
+      text: `Include flashcards, real specimens & student activity on ${shortTopic}`
+    }
+  ];
+
+  guideIdeas.forEach((idea) => {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "focus-chip";
-    btn.textContent = `+ ${idea}`;
+    btn.textContent = idea.label;
     btn.addEventListener("click", () => {
       const inp = $("#lesson-custom-resource");
-      inp.value = inp.value.trim() ? `${inp.value.trim()}; ${idea}` : idea;
+      inp.value = inp.value.trim() ? `${inp.value.trim()}; ${idea.text}` : idea.text;
       btn.classList.add("active");
     });
     resBox.appendChild(btn);
@@ -978,11 +993,20 @@ const MICRO_SCHEMA = {
       items: {
         type: "OBJECT",
         properties: {
-          step_title: { type: "STRING" }, duration_mins: { type: "INTEGER" },
-          teacher_activity: { type: "STRING" }, student_activity: { type: "STRING" },
-          expected_response: { type: "STRING" }, blackboard_or_tlm: { type: "STRING" }
+          step_title: { type: "STRING" },
+          duration_mins: { type: "INTEGER" },
+          teacher_activity: { type: "STRING" },
+          student_activity: { type: "STRING" },
+          expected_response: { type: "STRING" },
+          blackboard_or_tlm: { type: "STRING" },
+          ai_image_prompt: { type: "STRING" },
+          ai_video_prompt: { type: "STRING" },
+          youtube_search_query: { type: "STRING" }
         },
-        required: ["step_title", "duration_mins", "teacher_activity", "student_activity", "expected_response", "blackboard_or_tlm"]
+        required: [
+          "step_title", "duration_mins", "teacher_activity", "student_activity",
+          "expected_response", "blackboard_or_tlm", "ai_image_prompt", "ai_video_prompt", "youtube_search_query"
+        ]
       }
     },
     cwsn_support: { type: "STRING" },
@@ -992,13 +1016,57 @@ const MICRO_SCHEMA = {
   required: ["title", "mapped_cos", "learning_objectives", "warm_up", "teaching_manual_steps", "cwsn_support", "exit_ticket", "homework"]
 };
 
+const STEP_SVG_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    diagram_title: { type: "STRING" },
+    svg_markup: { type: "STRING" }
+  },
+  required: ["diagram_title", "svg_markup"]
+};
+
+async function generateStepSvgDiagram(step) {
+  const res = await callBackend({
+    taskType: "accurate",
+    systemPrompt:
+      "You are an educational diagram illustrator. Generate a crisp, clean, self-contained SVG (<svg viewBox='0 0 800 460' xmlns='http://www.w3.org/2000/svg'>...</svg>) " +
+      "expressing the exact Blackboard Layout, Venn diagram, formula, chart, or visual concept described. " +
+      "Use high-contrast readable text (font-family='sans-serif'), clean shapes, warm-white background (#ffffff), leaf-green (#2e7d32), and tangerine (#f57c00) accents. " +
+      "NO <script> tags, NO external images/fonts, NO overlapping text.",
+    parts: [{
+      text: `Step: ${step.step_title}\nBlackboard & TLM Details: ${step.blackboard_or_tlm}\nImage Prompt: ${step.ai_image_prompt}`
+    }],
+    responseSchema: STEP_SVG_SCHEMA
+  });
+
+  const cleanSvg = String(res.svg_markup || "")
+    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, "")
+    .replace(/\son\w+="[^"]*"/gi, "")
+    .replace(/\son\w+='[^']*'/gi, "")
+    .trim();
+
+  if (!cleanSvg.includes("<svg")) throw new Error("Could not build valid SVG diagram.");
+  return {
+    id: `m_${Date.now()}`,
+    kind: "image",
+    desc: res.diagram_title || step.step_title,
+    src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(cleanSvg)}`,
+    isLocalFile: false
+  };
+}
+
 async function generateMicroPlanForParams({ book, unit, selectedCos, dayLabel, duration, focusTopic, resources }) {
   const ctx = getActiveContext();
   const res = await callBackend({
     taskType: ctx.medium === "English" ? "fast" : "accurate",
     systemPrompt:
       "Create a deeply pedagogical Micro Lesson Plan & Teaching Manual for the selected CO(s). " +
-      "For each teaching_manual_step include teacher_activity, student_activity, expected_response, and rich blackboard_or_tlm (with suggested diagram/image/video/audio content ideas). " +
+      "For each teaching_manual_step include:\n" +
+      "1) teacher_activity, student_activity, and expected_response.\n" +
+      "2) blackboard_or_tlm containing BOTH 'Blackboard Layout:' (exact columns, Venn diagrams, formulas, tables) AND 'TLM Used:' (visual animation, flashcards, specimens).\n" +
+      "3) ai_image_prompt: a detailed prompt starting with 'Generate an educational diagram/image showing...' expressing the exact Blackboard Layout & concept of this step.\n" +
+      "4) ai_video_prompt: a detailed prompt starting with 'Create a 2-min visual animation video explaining...' expressing the exact TLM animation & visual scenes of this step.\n" +
+      "5) youtube_search_query: a concise, accurate YouTube search phrase to find a matching classroom video for this step.\n" +
       "Also provide practical cwsn_support exclusively for CWSN & backward learners.",
     parts: [{
       text: `Class: ${ctx.classLevel}\nSubject: ${ctx.subject}\nMedium: ${ctx.medium}\nDay: ${dayLabel}\nDuration: ${duration} mins\nResources & Content: ${resources}\nTopic: ${focusTopic}\n` +
@@ -1056,7 +1124,7 @@ async function handleMicroPlanSubmit(e) {
     $("#lesson-custom-resource").value = "";
     populateMicroPlanCos();
     renderMicroPlansWorkspace();
-    showToast("Micro Plan ready! Attach media under any step's TLM/Board.");
+    showToast("Micro Plan ready with step-wise Image, Video & YouTube guides!");
   } catch (err) {
     errBox.textContent = err.message; errBox.classList.remove("hidden");
   } finally {
@@ -1086,9 +1154,43 @@ function renderMicroPlanHtml(mp, idx, withActions = true) {
 
       <div class="tlm-box">
         <div class="tlm-box-title">📌 TLM / Blackboard Work</div>
-        <div>${escapeHtml(s.blackboard_or_tlm)}</div>
+        <div style="white-space:pre-line">${escapeHtml(s.blackboard_or_tlm)}</div>
         <div class="step-media-players mt-sm" id="step-players-${idx}-${sIdx}"></div>
+
         ${withActions ? `
+        <div class="step-guide-box no-print">
+          <div class="step-guide-title">🤖 Step ${sIdx + 1} Content Creation Guide (Image / Video / YouTube)</div>
+          ${s.ai_image_prompt ? `
+          <div class="guide-row">
+            <div class="guide-row-head">
+              <strong>🖼️ AI Image / Diagram Prompt</strong>
+              <div class="action-bar">
+                <button type="button" class="btn btn-outline btn-sm copy-img-prompt-btn">📋 Copy Prompt</button>
+                <button type="button" class="btn btn-primary btn-sm gen-step-svg-btn">🎨 Generate Diagram</button>
+              </div>
+            </div>
+            <p class="guide-prompt-text">${escapeHtml(s.ai_image_prompt)}</p>
+          </div>` : ""}
+
+          ${s.ai_video_prompt ? `
+          <div class="guide-row">
+            <div class="guide-row-head">
+              <strong>🎬 AI Video Animation Prompt</strong>
+              <button type="button" class="btn btn-outline btn-sm copy-vid-prompt-btn">📋 Copy Prompt</button>
+            </div>
+            <p class="guide-prompt-text">${escapeHtml(s.ai_video_prompt)}</p>
+          </div>` : ""}
+
+          ${s.youtube_search_query ? `
+          <div class="guide-row">
+            <div class="guide-row-head">
+              <strong>▶ YouTube Search Guide</strong>
+              <a class="btn btn-outline btn-sm" href="https://www.youtube.com/results?search_query=${encodeURIComponent(s.youtube_search_query)}" target="_blank" rel="noopener noreferrer">🔍 Search YouTube</a>
+            </div>
+            <p class="guide-prompt-text">${escapeHtml(s.youtube_search_query)}</p>
+          </div>` : ""}
+        </div>
+
         <div class="step-media-attach no-print">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
             <small style="font-weight:700">📎 Attach Classroom Media (Optional)</small>
@@ -1204,6 +1306,28 @@ function renderMicroPlansWorkspace() {
       const sIdx = Number(stepEl.dataset.stepIdx);
       const step = mp.plan.teaching_manual_steps[sIdx];
       renderCustomMediaPlayersInto(stepEl.querySelector(`#step-players-${idx}-${sIdx}`), step.media || [], `${idx}-${sIdx}`);
+
+      // Step AI/YouTube Content Guide Buttons
+      stepEl.querySelector(".copy-img-prompt-btn")?.addEventListener("click", () =>
+        copyText(step.ai_image_prompt).then(() => showToast("AI Image Prompt copied!"))
+      );
+      stepEl.querySelector(".copy-vid-prompt-btn")?.addEventListener("click", () =>
+        copyText(step.ai_video_prompt).then(() => showToast("AI Video Prompt copied!"))
+      );
+      stepEl.querySelector(".gen-step-svg-btn")?.addEventListener("click", async (e) => {
+        const b = e.currentTarget;
+        b.disabled = true; b.textContent = "⏳ Drawing...";
+        try {
+          const svgMedia = await generateStepSvgDiagram(step);
+          if (!step.media) step.media = [];
+          step.media.push(svgMedia);
+          renderMicroPlansWorkspace();
+          showToast(`Diagram generated & attached to Step ${sIdx + 1}!`);
+        } catch (err) {
+          showToast(err.message);
+          b.disabled = false; b.textContent = "🎨 Generate Diagram";
+        }
+      });
 
       const formBox = stepEl.querySelector(".step-media-form");
       stepEl.querySelector(".toggle-step-media-btn").addEventListener("click", () => formBox.classList.toggle("hidden"));
