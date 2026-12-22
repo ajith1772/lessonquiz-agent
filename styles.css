@@ -575,3 +575,86 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
     page-break-before: always;
   }
 }
+
+/* ==================== LEVEL 3.1: LEFT-ALIGNED JUSTIFIED SUGGESTIONS & STEP AI GUIDE ==================== */
+#mp-topic-suggestions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 6px;
+  width: 100%;
+}
+
+#mp-topic-suggestions .focus-chip {
+  width: 100%;
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: justify;
+  text-align-last: left;
+  line-height: 1.45;
+  white-space: normal;
+  display: block;
+}
+
+#mp-resource-suggestions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+}
+
+#mp-resource-suggestions .focus-chip {
+  width: 100%;
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: justify;
+  text-align-last: left;
+  line-height: 1.45;
+  white-space: normal;
+  display: block;
+}
+
+.step-guide-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  display: grid;
+  gap: 8px;
+}
+
+.step-guide-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--green);
+}
+
+.guide-row {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 0.84rem;
+}
+
+.guide-row-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.guide-prompt-text {
+  margin: 0;
+  color: var(--text-muted);
+  text-align: justify;
+  text-align-last: left;
+  line-height: 1.45;
+}
