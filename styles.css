@@ -477,3 +477,101 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
 .workspace-main.preview-mobile .lesson-step-grid-3 {
   grid-template-columns: 1fr !important;
 }
+
+/* ==================== LEVEL 3 MICRO PLAN STYLES ==================== */
+.suggestions-left {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+}
+
+.tlm-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 4px solid #37474f;
+  border-radius: 8px;
+}
+.tlm-box-title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #37474f;
+  margin-bottom: 4px;
+}
+[data-theme="dark"] .tlm-box {
+  border-left-color: #90a4ae;
+}
+[data-theme="dark"] .tlm-box-title {
+  color: #b0bec5;
+}
+
+.step-media-attach {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: var(--bg);
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+}
+
+.homework-box {
+  margin-top: 14px;
+  padding: 12px 14px;
+  background: var(--green-soft);
+  border: 1px solid var(--green);
+  border-left: 4px solid var(--green);
+  border-radius: 10px;
+}
+.homework-box h4 {
+  color: var(--green);
+  margin: 0 0 6px;
+}
+
+.edit-step-card {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+  margin-bottom: 10px;
+}
+
+/* ==================== A4 PORTRAIT PRINT WITH MARGINS & PAGE BREAKS ==================== */
+.print-only-sheet {
+  display: none;
+}
+
+@page {
+  size: A4 portrait;
+  margin: 16mm 14mm;
+}
+
+@media print {
+  body.printing-shared-sheet #landing-view,
+  body.printing-shared-sheet #app-shell,
+  body.printing-shared-sheet .modal-backdrop,
+  body.printing-shared-sheet .toast-container {
+    display: none !important;
+  }
+  body.printing-shared-sheet .print-only-sheet {
+    display: block !important;
+    background: #fff !important;
+    color: #000 !important;
+  }
+  .lesson-step-card,
+  .tlm-box,
+  .cwsn-box,
+  .homework-box,
+  .quiz-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .unit-plan-break:not(:first-child) {
+    break-before: page;
+    page-break-before: always;
+  }
+}
