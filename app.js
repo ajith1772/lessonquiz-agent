@@ -66,6 +66,7 @@ const state = {
 
 let auth = null;
 let db = null;
+let deferredInstallPrompt = null;
 const audioEngine = new Audio();
 const activeAudioState = { groupId: null, src: "" };
 
@@ -92,6 +93,71 @@ function syncAllAudioPlayerUIs() {
   audioEngine.addEventListener(ev, syncAllAudioPlayerUIs);
 });
 
+// ==================== PWA INSTALLATION HELPERS ====================
+function isAppStandalone() {
+  return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+}
+
+function updateInstallButtonsVisibility() {
+  const hide = isAppStandalone();
+  ["#landing-install-btn", "#desk-install-btn", "#mob-install-btn"].forEach((sel) => {
+    $(sel)?.classList.toggle("hidden", hide);
+  });
+}
+
+function openPwaInstallGuideModal() {
+  const ua = navigator.userAgent || "";
+  const isIOS = /iPad|iPhone|iPod/i.test(ua) && !window.MSStream;
+  const isAndroid = /Android/i.test(ua);
+
+  let msg = "To install EDuAI on your device for quick access and offline Saved resources:<br/><br/>";
+  if (isIOS) {
+    msg += "1. Tap the <strong>Share (⬆️)</strong> button in Safari's toolbar.<br/>2. Scroll down and tap <strong>Add to Home Screen</strong>.<br/>3. Tap <strong>Add</strong> in the top-right corner.";
+  } else if (isAndroid) {
+    msg += "1. Tap the <strong>⋮ Menu</strong> in Chrome (top-right).<br/>2. Tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.";
+  } else {
+    msg += "1. Look for the <strong>⊕ Install</strong> icon on the right side of your browser's address bar (Chrome / Edge), or open the browser menu (<strong>⋮</strong>) and choose <strong>Install EDuAI</strong>.";
+  }
+
+  if ($("#pwa-install-instructions")) $("#pwa-install-instructions").innerHTML = msg;
+  $("#pwa-install-modal")?.classList.remove("hidden");
+}
+
+async function handleInstallClick() {
+  if (isAppStandalone()) {
+    showToast("EDuAI is already installed!");
+    updateInstallButtonsVisibility();
+    return;
+  }
+  if (deferredInstallPrompt) {
+    try {
+      deferredInstallPrompt.prompt();
+      const choice = await deferredInstallPrompt.userChoice;
+      if (choice?.outcome === "accepted") {
+        deferredInstallPrompt = null;
+        updateInstallButtonsVisibility();
+        showToast("Installing EDuAI App...");
+      }
+      return;
+    } catch {}
+  }
+  openPwaInstallGuideModal();
+}
+
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  updateInstallButtonsVisibility();
+});
+
+window.addEventListener("appinstalled", () => {
+  deferredInstallPrompt = null;
+  updateInstallButtonsVisibility();
+  $("#pwa-install-modal")?.classList.add("hidden");
+  showToast("EDuAI installed successfully!");
+});
+
+// ==================== GENERAL HELPERS ====================
 function escapeHtml(str) {
   return String(str ?? "")
     .replace(/&/g, "&amp;").replace(/</g, "&lt;")
@@ -642,8 +708,8 @@ async function handleProfileSubmit(e) {
     const updated = {
       ...state.profile, name, mobile, email, designation, school, photoURL: state.draftPhotoUrl || "",
       preferredMedium, assignments,
-      preferredClass: state.profile.preferredClass || (assignments[0].classLevel === "all" ? "7" : assignments[0].classLevel),
-      preferredSubject: state.profile.preferredSubject || (assignments[0].subject === "All Subjects" ? "Basic Science" : assignments[0].subject),
+      preferredClass: assignments[0].classLevel === "all" ? "7" : assignments[0].classLevel,
+      preferredSubject: assignments[0].subject === "All Subjects" ? "Basic Science" : assignments[0].subject,
       termsAccepted: true, termsAcceptedAt: state.profile.termsAcceptedAt || new Date().toISOString(),
       profileCompleted: true, updatedAt: new Date().toISOString()
     };
@@ -657,7 +723,7 @@ async function handleProfileSubmit(e) {
 
     updateUserUI();
     renderModerationNotices();
-    populateTopContextSelectors();
+    refreshAllBookDropdowns();
     await Promise.all([loadAllSharedCollections(), loadSavedItems(), loadPortalStatsAndPublicShowcase()]);
     showToast("Profile saved!");
   } catch (err) { errBox.textContent = err.message; errBox.classList.remove("hidden"); }
@@ -1315,7 +1381,7 @@ function initFirebase() {
       $("#app-shell")?.classList.remove("hidden");
       updateUserUI();
       renderModerationNotices();
-      populateTopContextSelectors();
+      refreshAllBookDropdowns();
       await Promise.all([
         loadAllSharedCollections(),
         loadSavedItems(),
@@ -1336,7 +1402,6 @@ function updateUserUI() {
   if ($("#desk-user-sub")) $("#desk-user-sub").textContent = sub;
   $("#desk-admin-badge")?.classList.toggle("hidden", !state.isAdmin);
   $("#mob-admin-badge")?.classList.toggle("hidden", !state.isAdmin);
-  $("#admin-preview-bar")?.classList.toggle("hidden", !state.isAdmin);
   $$(".admin-only-nav").forEach((el) => el.classList.toggle("hidden", !state.isAdmin));
   $(".mobile-bottom-nav")?.classList.toggle("has-admin", state.isAdmin);
 
@@ -1354,100 +1419,40 @@ function updateUserUI() {
   }
 }
 
-// ==================== TOP CONTEXT SELECTORS ====================
-function populateTopContextSelectors() {
-  const medSel = $("#ctx-medium-select");
-  const csSel = $("#ctx-class-subject-select");
-  const noteEl = $("#ctx-profile-only-note");
-  const admCls = $("#ctx-admin-class");
-  const admSubj = $("#ctx-admin-subject");
-  if (!medSel || !csSel) return;
-
-  const existingAllOpt = medSel.querySelector('option[value="all"]');
-  if (state.isAdmin && !existingAllOpt) {
-    const opt = document.createElement("option");
-    opt.value = "all"; opt.textContent = "All Mediums";
-    medSel.insertBefore(opt, medSel.firstChild);
-  } else if (!state.isAdmin && existingAllOpt) {
-    existingAllOpt.remove();
-  }
-
-  if (state.isAdmin && admCls && admSubj) {
-    csSel.classList.add("hidden");
-    noteEl?.classList.add("hidden");
-    admCls.classList.remove("hidden");
-    admSubj.classList.remove("hidden");
-    medSel.value = state.profile.preferredMedium || "all";
-    admCls.value = "all";
-    admSubj.value = "";
-  } else {
-    csSel.classList.remove("hidden");
-    noteEl?.classList.remove("hidden");
-    admCls?.classList.add("hidden");
-    admSubj?.classList.add("hidden");
-    medSel.value = state.profile.preferredMedium || "English";
-
-    const pairs = Array.isArray(state.profile.assignments) && state.profile.assignments.length
-      ? state.profile.assignments : [{ classLevel: state.profile.preferredClass || "7", subject: state.profile.preferredSubject || "General" }];
-
-    csSel.innerHTML = "";
-    pairs.forEach((p, idx) => {
-      const opt = document.createElement("option");
-      opt.value = `${p.classLevel}|||${p.subject}`; opt.textContent = `Class ${p.classLevel} • ${p.subject}`;
-      if (String(p.classLevel) === String(state.profile.preferredClass) && p.subject === state.profile.preferredSubject) opt.selected = true;
-      else if (idx === 0 && !state.profile.preferredSubject) opt.selected = true;
-      csSel.appendChild(opt);
-    });
-
-    if (csSel.value) {
-      const [c, s] = csSel.value.split("|||");
-      state.profile.preferredClass = c; state.profile.preferredSubject = s;
-    }
-  }
-  refreshAllBookDropdowns();
-}
-
+// ==================== ACTIVE PROFILE CONTEXT & FILTERING ====================
 function getActiveContext() {
-  if (state.isAdmin) {
-    const cls = $("#ctx-admin-class")?.value || "all";
-    const subjRaw = ($("#ctx-admin-subject")?.value || "").trim();
-    const med = $("#ctx-medium-select")?.value || "all";
-    const fallbackCls = state.profile.preferredClass === "all" ? "7" : (state.profile.preferredClass || "7");
-    const fallbackSubj = (!state.profile.preferredSubject || state.profile.preferredSubject === "All Subjects") ? "General" : state.profile.preferredSubject;
-    const fallbackMed = state.profile.preferredMedium === "all" ? "English" : (state.profile.preferredMedium || "English");
-    return {
-      classLevel: cls === "all" ? fallbackCls : cls,
-      subject: (!subjRaw || subjRaw.toLowerCase() === "all" || subjRaw.toLowerCase() === "all subjects") ? fallbackSubj : subjRaw,
-      medium: med === "all" ? fallbackMed : med,
-      filterClass: cls,
-      filterSubject: subjRaw,
-      filterMedium: med
-    };
-  }
+  const p = state.profile || {};
+  const firstAssign = Array.isArray(p.assignments) && p.assignments.length ? p.assignments[0] : null;
+  const rawCls = p.preferredClass || firstAssign?.classLevel || "7";
+  const rawSubj = p.preferredSubject || firstAssign?.subject || "";
+  const rawMed = p.preferredMedium || "English";
+
   return {
-    classLevel: state.profile.preferredClass || "7",
-    subject: state.profile.preferredSubject || "",
-    medium: state.profile.preferredMedium || "English",
-    filterClass: state.profile.preferredClass || "7",
-    filterSubject: state.profile.preferredSubject || "",
-    filterMedium: state.profile.preferredMedium || "English"
+    classLevel: rawCls === "all" ? "7" : rawCls,
+    subject: (!rawSubj || rawSubj.toLowerCase() === "all" || rawSubj.toLowerCase() === "all subjects") ? "General" : rawSubj,
+    medium: rawMed === "all" ? "English" : rawMed
   };
 }
 
 function matchesConcerned(itemMetaOrBook) {
-  const ctx = getActiveContext();
-  if (state.isAdmin) {
-    const clsOk = ctx.filterClass === "all" || String(itemMetaOrBook.classLevel) === String(ctx.filterClass);
-    const medOk = ctx.filterMedium === "all" || (itemMetaOrBook.medium || "") === ctx.filterMedium;
-    const fs = ctx.filterSubject.trim().toLowerCase();
-    const iSubj = (itemMetaOrBook.subject || "").trim().toLowerCase();
-    const subjOk = !fs || fs === "all" || fs === "all subjects" || iSubj.includes(fs) || fs.includes(iSubj);
-    return clsOk && medOk && subjOk;
-  }
-  if (!ctx.classLevel || !ctx.subject) return true;
-  const clsMatch = String(itemMetaOrBook.classLevel) === String(ctx.classLevel);
-  const uSubj = ctx.subject.trim().toLowerCase(), iSubj = (itemMetaOrBook.subject || "").trim().toLowerCase();
-  return clsMatch && (!uSubj || iSubj.includes(uSubj) || uSubj.includes(iSubj));
+  if (!itemMetaOrBook) return true;
+  if (state.isAdmin) return true;
+
+  const assignments = Array.isArray(state.profile.assignments) && state.profile.assignments.length
+    ? state.profile.assignments
+    : [{ classLevel: state.profile.preferredClass || "7", subject: state.profile.preferredSubject || "" }];
+
+  if (assignments.some((a) => String(a.classLevel) === "all")) return true;
+
+  const iCls = String(itemMetaOrBook.classLevel || "");
+  const iSubj = String(itemMetaOrBook.subject || "").trim().toLowerCase();
+
+  return assignments.some((a) => {
+    const aCls = String(a.classLevel || "");
+    const aSubj = String(a.subject || "").trim().toLowerCase();
+    if (!aSubj) return aCls === iCls;
+    return aCls === iCls && (iSubj.includes(aSubj) || aSubj.includes(iSubj));
+  });
 }
 
 // ==================== SHARED, SAVED & CROSS-LOGIN CO TRACKING ====================
@@ -2058,24 +2063,48 @@ function renderUsersList() {
   });
 }
 
-// ==================== WORKER GEMINI CALL ====================
+// ==================== WORKER GEMINI CALL (RETRY + FRIENDLY FALLBACK) ====================
 function safeParseJson(text) {
   return JSON.parse(String(text || "").trim().replace(/^```json\s*/i, "").replace(/^```\s*/i, "").replace(/\s*```$/i, ""));
 }
 
-async function callBackend({ taskType = "accurate", systemPrompt, parts, responseSchema }) {
+async function callBackend({ taskType = "accurate", systemPrompt, parts, responseSchema, onRetryStatus = null }) {
   if (!auth?.currentUser) throw new Error("Please sign in first.");
-  const idToken = await auth.currentUser.getIdToken();
-  const res = await fetch(GENERATE_FUNCTION_URL.trim(), {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
-    body: JSON.stringify({ taskType, systemInstruction: { parts: [{ text: systemPrompt }] }, contents: [{ role: "user", parts }], generationConfig: { temperature: 0.35, responseMimeType: "application/json", responseSchema } })
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error?.message || `Backend error (${res.status})`);
-  const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!raw) throw new Error("Empty model response.");
-  return safeParseJson(raw);
+  const maxAttempts = 3; // 1 initial + 2 automatic retries
+  let lastErr = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const idToken = await auth.currentUser.getIdToken(attempt > 1);
+      const res = await fetch(GENERATE_FUNCTION_URL.trim(), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify({
+          taskType,
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: [{ role: "user", parts }],
+          generationConfig: { temperature: 0.35, responseMimeType: "application/json", responseSchema }
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error?.message || `Backend error (${res.status})`);
+      const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!raw) throw new Error("Empty model response.");
+      return safeParseJson(raw);
+    } catch (err) {
+      lastErr = err;
+      console.warn(`callBackend attempt ${attempt}/${maxAttempts} failed:`, err.message);
+      if (attempt < maxAttempts) {
+        const retryMsg = "We are trying to connect...";
+        showToast(retryMsg);
+        onRetryStatus?.(retryMsg);
+        await new Promise((resolve) => setTimeout(resolve, attempt * 1800));
+      }
+    }
+  }
+
+  console.error("callBackend failed after retries:", lastErr);
+  throw new Error("Too busy to reply. Try again after sometime.");
 }
 
 // ==================== LIGHTBOX & CUSTOM MEDIA PLAYERS ====================
@@ -2278,7 +2307,7 @@ function getCompletedMicroPlansAndCos(book, unit) {
     if (p.isUnitPlan && p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
       (p.microPlans || []).forEach((mp) => { addCos(mp.selectedCos); addCos(mp.plan?.mapped_cos); matchingPlansMap.set(mp.id, mp); });
     } else if (p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
-      addCos(p.selectedCos); addCos(p.plan?.mapped_cos); matchingPlansMap.set(p.id, p);
+      addCos(p.selectedCos); addCos(p.plan?.mapped_cos); matchingPlansMap.set(mp.id, p);
     }
   });
 
@@ -2286,7 +2315,7 @@ function getCompletedMicroPlansAndCos(book, unit) {
     if (p.isUnitPlan && p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
       (p.microPlans || []).forEach((mp) => { addCos(mp.selectedCos); addCos(mp.plan?.mapped_cos); matchingPlansMap.set(mp.id, mp); });
     } else if (!p.isUnitPlan && p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
-      addCos(p.selectedCos); addCos(p.plan?.mapped_cos); matchingPlansMap.set(p.id, p);
+      addCos(p.selectedCos); addCos(p.plan?.mapped_cos); matchingPlansMap.set(mp.id, p);
     }
   });
 
@@ -2452,7 +2481,7 @@ async function generateDiagramFromContext({ title, bb, tlm, prompt }) {
   return { id: `m_${Date.now()}`, kind: "image", isGeneratedDiagram: true, desc: res.diagram_title || title, src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(cleanSvg)}`, isLocalFile: false };
 }
 
-async function generateMicroPlanForParams({ book, unit, selectedCos, dayLabel, duration, focusTopic, resources }) {
+async function generateMicroPlanForParams({ book, unit, selectedCos, dayLabel, duration, focusTopic, resources, onRetryStatus = null }) {
   const ctx = getActiveContext();
   const res = await callBackend({
     taskType: ctx.medium === "English" ? "fast" : "accurate",
@@ -2461,7 +2490,8 @@ async function generateMicroPlanForParams({ book, unit, selectedCos, dayLabel, d
       "For each teaching_manual_step include teacher_activity, student_activity, expected_response, blackboard_work (columns/diagrams/formulas), tlm_used (animations/flashcards/specimens), ai_image_prompt, ai_video_prompt, youtube_search_query.\n" +
       "For CWSN & backward learners: return cwsn_support (array of 4-6 short, simple point-wise directions), PLUS cwsn_image_prompt, cwsn_video_prompt, and cwsn_youtube_query.",
     parts: [{ text: `Class: ${ctx.classLevel}\nSubject: ${ctx.subject}\nMedium: ${ctx.medium}\nDay: ${dayLabel}\nDuration: ${duration} mins\nResources: ${resources}\nTopic: ${focusTopic}\n${unit ? `\nUnit ${unit.unit_number} (${unit.unit_title}): ${unit.summary}\nTarget CO(s):\n${selectedCos.join("\n")}` : ""}` }],
-    responseSchema: MICRO_SCHEMA
+    responseSchema: MICRO_SCHEMA,
+    onRetryStatus
   });
   res.teaching_manual_steps = (res.teaching_manual_steps || []).map((s) => ({ ...s, media: s.media || [] }));
   res.cwsn_media = res.cwsn_media || [];
@@ -2486,7 +2516,14 @@ async function handleMicroPlanSubmit(e) {
   const customRes = $("#lesson-custom-resource").value.trim(); if (customRes) checkedRes.push(customRes);
   const btn = $("#lesson-submit-btn"); btn.disabled = true; btn.textContent = "Generating Micro Plan...";
   try {
-    const mp = await generateMicroPlanForParams({ book, unit, selectedCos, dayLabel: $("#lesson-day").value.trim(), duration: Number($("#lesson-duration").value) || 40, focusTopic, resources: checkedRes.join(", ") || "Blackboard" });
+    const mp = await generateMicroPlanForParams({
+      book, unit, selectedCos,
+      dayLabel: $("#lesson-day").value.trim(),
+      duration: Number($("#lesson-duration").value) || 40,
+      focusTopic,
+      resources: checkedRes.join(", ") || "Blackboard",
+      onRetryStatus: (msg) => { btn.textContent = msg; }
+    });
     const key = getCurrentUnitKey(); if (!state.mpUsedCoMap[key]) state.mpUsedCoMap[key] = new Set();
     selectedCos.forEach((c) => state.mpUsedCoMap[key].add(c));
 
@@ -3350,7 +3387,10 @@ async function detectTitleAndUnitsFromPdf() {
       parts: [{
         text: `File Name: ${file.name}\nPDF Metadata Title: ${metaTitle}\nTotal PDF Pages: ${numPages}\n${offsetNote}\nClass: ${ctx.classLevel}\nSubject: ${ctx.subject}\nMedium: ${ctx.medium}\nDetect Book Title and list ALL Units with exact book_from_page/book_to_page and from_page/to_page.`
       }, ...parts],
-      responseSchema: TEXTBOOK_TOC_SCHEMA
+      responseSchema: TEXTBOOK_TOC_SCHEMA,
+      onRetryStatus: (msg) => {
+        if ($("#tb-please-wait-text")) $("#tb-please-wait-text").textContent = msg;
+      }
     });
 
     if (res.detected_title && $("#tb-title")) $("#tb-title").value = res.detected_title;
@@ -3597,7 +3637,8 @@ async function handleTextbookSubmit(e) {
           (extraNotes ? `Instructions:\n${extraNotes}\n` : "") +
           "Extract each selected chapter's Introduction/Welcome Page, all LOs, and all COs clearly."
       }, ...parts],
-      responseSchema: TEXTBOOK_L6_SCHEMA
+      responseSchema: TEXTBOOK_L6_SCHEMA,
+      onRetryStatus: (msg) => { statusEl.textContent = msg; }
     });
 
     if (!extracted.units?.length) throw new Error("No units extracted.");
@@ -3925,7 +3966,8 @@ async function handleActivitySubmit(e) {
       parts: [{
         text: `Type: ${type}\nTopic: ${topic}\n${unitLabel ? `Units: ${unitLabel}\n` : ""}${selectedCos.length ? `COs:\n${selectedCos.join("\n")}\n` : ""}${instructions ? `Instructions: ${instructions}` : ""}`
       }],
-      responseSchema: ACTIVITY_SCHEMA
+      responseSchema: ACTIVITY_SCHEMA,
+      onRetryStatus: (msg) => { btn.textContent = msg; }
     });
 
     const record = {
@@ -4121,7 +4163,8 @@ async function handleExamSubmit(e) {
         taskType: "accurate",
         systemPrompt: `Generate ${count} ${difficulty}-level MCQ questions for Class ${ctx.classLevel} ${ctx.subject} (${ctx.medium} medium). Return correct_answer strictly as "A", "B", "C", or "D".`,
         parts: [{ text: `Topic: ${topic}\n${unitLabel ? `Units: ${unitLabel}\n` : ""}${selectedCos.length ? `COs:\n${selectedCos.join("\n")}\n` : ""}${notes ? `Notes: ${notes}` : ""}` }],
-        responseSchema: QUIZ_SCHEMA
+        responseSchema: QUIZ_SCHEMA,
+        onRetryStatus: (msg) => { btn.textContent = msg; }
       });
       record = {
         id: `exam_${Date.now()}`,
@@ -4143,7 +4186,8 @@ async function handleExamSubmit(e) {
         taskType: "accurate",
         systemPrompt: `Generate a structured Question Paper (${examTitle}) for Class ${ctx.classLevel} ${ctx.subject} (${ctx.medium} medium), total ${totalMarks} marks, time ${timeAllowed}, with complete model answers.`,
         parts: [{ text: `Topic: ${topic}\n${unitLabel ? `Units: ${unitLabel}\n` : ""}${selectedCos.length ? `COs:\n${selectedCos.join("\n")}\n` : ""}${notes ? `Blueprint / Notes: ${notes}` : ""}` }],
-        responseSchema: EXAM_PAPER_SCHEMA
+        responseSchema: EXAM_PAPER_SCHEMA,
+        onRetryStatus: (msg) => { btn.textContent = msg; }
       });
       record = {
         id: `exam_${Date.now()}`,
@@ -4438,6 +4482,12 @@ function init() {
     navigator.serviceWorker.register("./sw.js").catch(() => {});
   }
 
+  updateInstallButtonsVisibility();
+  ["#landing-install-btn", "#desk-install-btn", "#mob-install-btn"].forEach((s) => $(s)?.addEventListener("click", handleInstallClick));
+  $("#close-pwa-install-btn")?.addEventListener("click", () => $("#pwa-install-modal")?.classList.add("hidden"));
+  $("#pwa-install-ok-btn")?.addEventListener("click", () => $("#pwa-install-modal")?.classList.add("hidden"));
+  $("#pwa-install-modal")?.addEventListener("click", (e) => { if (e.target.id === "pwa-install-modal") $("#pwa-install-modal")?.classList.add("hidden"); });
+
   const savedTheme = localStorage.getItem(THEME_KEY) || "light";
   document.documentElement.setAttribute("data-theme", savedTheme);
   const ico = savedTheme === "dark" ? "☀️" : "🌙";
@@ -4473,6 +4523,9 @@ function init() {
     state.publicPreviewShowAnswers = !state.publicPreviewShowAnswers;
     renderPublicPreviewBody();
   });
+  $("#pub-prev-print-mode")?.addEventListener("change", () => {
+    state.printMode = $("#pub-prev-print-mode").value;
+  });
 
   $("#open-signin-btn")?.addEventListener("click", openSigninModal);
   $("#close-signin-btn")?.addEventListener("click", () => $("#signin-modal")?.classList.add("hidden"));
@@ -4500,28 +4553,6 @@ function init() {
   ["#landing-follow-btn", "#desk-follow-btn", "#mob-follow-btn"].forEach((s) => $(s)?.addEventListener("click", handleToggleFollow));
   ["#desk-signout-btn", "#mob-signout-btn"].forEach((s) => $(s)?.addEventListener("click", () => auth && signOut(auth)));
   $$(".nav-item, .mob-nav-btn").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
-
-  $("#ctx-medium-select")?.addEventListener("change", () => { if (!state.isAdmin) state.profile.preferredMedium = $("#ctx-medium-select").value; renderAllLists(); populateMicroPlanCos(); });
-  $("#ctx-class-subject-select")?.addEventListener("change", () => { const [c, s] = $("#ctx-class-subject-select").value.split("|||"); state.profile.preferredClass = c; state.profile.preferredSubject = s; renderAllLists(); populateMicroPlanCos(); });
-  $("#ctx-admin-class")?.addEventListener("change", () => { renderAllLists(); populateMicroPlanCos(); });
-  $("#ctx-admin-subject")?.addEventListener("input", () => { renderAllLists(); populateMicroPlanCos(); });
-
-  $("#ctx-print-mode")?.addEventListener("change", () => {
-    state.printMode = $("#ctx-print-mode").value;
-    if ($("#pub-prev-print-mode")) $("#pub-prev-print-mode").value = state.printMode;
-  });
-  $("#pub-prev-print-mode")?.addEventListener("change", () => {
-    state.printMode = $("#pub-prev-print-mode").value;
-    if ($("#ctx-print-mode")) $("#ctx-print-mode").value = state.printMode;
-  });
-
-  $$(".preview-mode-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const mode = btn.dataset.preview; $$(".preview-mode-btn").forEach((b) => b.classList.toggle("active", b === btn));
-      const main = $("#workspace-main"); if (!main) return; main.classList.remove("preview-tablet", "preview-mobile");
-      if (mode === "tablet") main.classList.add("preview-tablet"); if (mode === "mobile") main.classList.add("preview-mobile");
-    });
-  });
 
   $("#mp-book-select")?.addEventListener("change", populateMicroPlanUnits);
   $("#mp-unit-select")?.addEventListener("change", populateMicroPlanCos);
