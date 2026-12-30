@@ -844,9 +844,6 @@ function printPublicOrShowcaseItemA4(item, modeOverride = null) {
           ${ci.welcome_message ? `<p style="margin:4px 0;font-size:0.88rem">${escapeHtml(ci.welcome_message)}</p>` : ""}
           ${(ci.highlights || []).length ? `<ul style="margin:4px 0;padding-left:18px;font-size:0.85rem">${ci.highlights.map((h) => `<li>${escapeHtml(h)}</li>`).join("")}</ul>` : ""}
         </div>` : "";
-      const losHtml = (u.los || []).length ? `
-        <div class="mt-sm"><strong style="font-size:0.84rem;color:var(--green)">Learning Outcomes (LOs):</strong>
-          ${u.los.map((l) => `<span class="co-chip" style="border-left-color:var(--green)">${escapeHtml(l)}</span>`).join("")}</div>` : "";
       const cosHtml = (u.cos || []).length ? `
         <div class="mt-sm"><strong style="font-size:0.84rem;color:var(--tangerine)">Concept / Course Outcomes (COs):</strong>
           ${u.cos.map((c) => `<span class="co-chip">${escapeHtml(c)}</span>`).join("")}</div>` : "";
@@ -856,7 +853,6 @@ function printPublicOrShowcaseItemA4(item, modeOverride = null) {
           ${introHtml}
           ${u.summary ? `<p class="muted">${escapeHtml(u.summary)}</p>` : ""}
           ${(u.key_concepts || []).length ? `<p class="muted" style="font-size:0.82rem"><strong>Key Concepts:</strong> ${escapeHtml(u.key_concepts.join(", "))}</p>` : ""}
-          ${losHtml}
           ${cosHtml}
         </div>`;
     }).join("");
@@ -1007,12 +1003,6 @@ function downloadTextbookSummary(book) {
     if (u.key_concepts?.length) {
       lines.push("");
       lines.push("Key Concepts: " + u.key_concepts.join(", "));
-    }
-
-    if (u.los?.length) {
-      lines.push("");
-      lines.push("Learning Outcomes (LOs):");
-      u.los.forEach((lo) => lines.push(`  - ${lo}`));
     }
 
     if (u.cos?.length) {
@@ -1193,12 +1183,6 @@ function renderPublicPreviewBody() {
           ${(ci.highlights || []).length ? `<ul style="margin:4px 0;padding-left:18px;font-size:0.85rem">${ci.highlights.map((h) => `<li>${escapeHtml(h)}</li>`).join("")}</ul>` : ""}
         </div>` : "";
 
-      const losHtml = (u.los || []).length ? `
-        <div class="mt-sm">
-          <strong style="font-size:0.84rem;color:var(--green)">Learning Outcomes (LOs):</strong>
-          ${u.los.map((l) => `<span class="co-chip" style="border-left-color:var(--green)">${escapeHtml(l)}</span>`).join("")}
-        </div>` : "";
-
       const cosHtml = (u.cos || []).length ? `
         <div class="mt-sm">
           <strong style="font-size:0.84rem;color:var(--tangerine)">Concept / Course Outcomes (COs):</strong>
@@ -1211,7 +1195,6 @@ function renderPublicPreviewBody() {
           ${introHtml}
           ${u.summary ? `<p class="muted">${escapeHtml(u.summary)}</p>` : ""}
           ${(u.key_concepts || []).length ? `<p class="muted" style="font-size:0.82rem"><strong>Key Concepts:</strong> ${escapeHtml(u.key_concepts.join(", "))}</p>` : ""}
-          ${losHtml}
           ${cosHtml}
         </div>`;
     }).join("");
@@ -2307,7 +2290,7 @@ function getCompletedMicroPlansAndCos(book, unit) {
     if (p.isUnitPlan && p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
       (p.microPlans || []).forEach((mp) => { addCos(mp.selectedCos); addCos(mp.plan?.mapped_cos); matchingPlansMap.set(mp.id, mp); });
     } else if (p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
-      addCos(p.selectedCos); addCos(p.plan?.mapped_cos); matchingPlansMap.set(mp.id, p);
+      addCos(p.selectedCos); addCos(p.plan?.mapped_cos); matchingPlansMap.set(p.id, p);
     }
   });
 
@@ -2315,7 +2298,7 @@ function getCompletedMicroPlansAndCos(book, unit) {
     if (p.isUnitPlan && p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
       (p.microPlans || []).forEach((mp) => { addCos(mp.selectedCos); addCos(mp.plan?.mapped_cos); matchingPlansMap.set(mp.id, mp); });
     } else if (!p.isUnitPlan && p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
-      addCos(p.selectedCos); addCos(p.plan?.mapped_cos); matchingPlansMap.set(mp.id, p);
+      addCos(p.selectedCos); addCos(p.plan?.mapped_cos); matchingPlansMap.set(p.id, p);
     }
   });
 
@@ -2797,7 +2780,10 @@ function renderMicroPlansWorkspace() {
         const wasShared = Boolean(mp.wasSubmittedOrShared), oldId = mp.id;
         const book = state.textbooks.find((b) => b.id === mp.meta.bookId) || null;
         const unit = book?.units?.find((u) => `Unit ${u.unit_number}: ${u.unit_title}` === mp.unitLabel) || null;
-        const regen = await generateMicroPlanForParams({ book, unit, selectedCos: mp.selectedCos, dayLabel: mp.meta.dayLabel, duration: mp.meta.duration, focusTopic: mp.meta.topic, resources: mp.meta.resources });
+        const regen = await generateMicroPlanForParams({
+          book, unit, selectedCos: mp.selectedCos, dayLabel: mp.meta.dayLabel,
+          duration: mp.meta.duration, focusTopic: mp.meta.topic, resources: mp.meta.resources
+        });
         regen.id = oldId; regen.wasSubmittedOrShared = wasShared;
         state.mpUnitPlans[idx] = regen; renderMicroPlansWorkspace();
         if (wasShared && !state.isAdmin) {
@@ -3243,10 +3229,9 @@ const TEXTBOOK_L6_SCHEMA = {
           },
           summary: { type: "STRING" },
           key_concepts: { type: "ARRAY", items: { type: "STRING" } },
-          los: { type: "ARRAY", items: { type: "STRING" } },
           cos: { type: "ARRAY", items: { type: "STRING" } }
         },
-        required: ["unit_number", "unit_title", "from_page", "to_page", "chapter_intro", "summary", "key_concepts", "los", "cos"]
+        required: ["unit_number", "unit_title", "from_page", "to_page", "chapter_intro", "summary", "key_concepts", "cos"]
       }
     }
   },
@@ -3622,7 +3607,7 @@ async function handleTextbookSubmit(e) {
       parts = await Promise.all(files.map((f) => compressImageFileToPart(f)));
     }
 
-    statusEl.textContent = "Extracting Chapter Introduction / Welcome Page, LOs & COs...";
+    statusEl.textContent = "Extracting Chapter Introduction / Welcome Page & COs...";
     const extracted = await callBackend({
       taskType: "accurate",
       systemPrompt:
@@ -3630,12 +3615,12 @@ async function handleTextbookSubmit(e) {
         "For EACH selected chapter/unit, extract:\n" +
         "1) chapter_intro: the Chapter's own Introduction / Welcome Page (the opening introductory text, motivational story, discussion hook, or overview at the start of that chapter), with heading, welcome_message, and key highlights[].\n" +
         "2) summary & key_concepts.\n" +
-        "3) ALL Learning Outcomes (los, e.g. 'LO1: ...') and ALL Concept/Course Outcomes (cos, e.g. 'CO1: ...') for that chapter.",
+        "3) ALL Concept / Course Outcomes (cos, e.g. 'CO1: ...') for that chapter.",
       parts: [{
         text: `Title: ${title}\nClass: ${ctx.classLevel}\nSubject: ${ctx.subject}\nMedium: ${ctx.medium}\n` +
           (selectedUnitSummary ? `Selected Units:\n${selectedUnitSummary}\n` : "") +
           (extraNotes ? `Instructions:\n${extraNotes}\n` : "") +
-          "Extract each selected chapter's Introduction/Welcome Page, all LOs, and all COs clearly."
+          "Extract each selected chapter's Introduction/Welcome Page and all Concept/Course Outcomes (COs) clearly."
       }, ...parts],
       responseSchema: TEXTBOOK_L6_SCHEMA,
       onRetryStatus: (msg) => { statusEl.textContent = msg; }
@@ -3704,6 +3689,7 @@ function resetTextbookExtractorForm() {
   $("#tb-step4-wrap")?.classList.add("hidden");
   $("#tb-step5-wrap")?.classList.add("hidden");
   $("#tb-detail-card")?.classList.add("hidden");
+  $("#tb-add-unit-form")?.classList.add("hidden");
   if ($("#tb-confirm-units-btn")) $("#tb-confirm-units-btn").disabled = false;
   if ($("#tb-reextract-units-btn")) $("#tb-reextract-units-btn").disabled = false;
   if ($("#tb-submit-btn")) $("#tb-submit-btn").disabled = false;
@@ -3769,19 +3755,20 @@ function renderSelectedTextbook(book, isEditableDraft = false) {
         <textarea class="inline-edit-area ue-sum mt-sm" placeholder="Unit Summary">${escapeHtml(u.summary || "")}</textarea>
         <button type="button" class="btn btn-primary btn-sm mt-sm ue-save-btn">Save Unit</button>
       </div>
+
       <div class="mt-sm">
-        <div style="display:flex;justify-content:space-between;align-items:center">
-          <strong style="font-size:0.84rem;color:var(--green)">Learning Outcomes (LOs)</strong>
-          <button type="button" class="btn btn-outline btn-sm add-lo-btn">+ Add LO</button>
-        </div>
-        <div class="lo-rows-box"></div>
-      </div>
-      <div class="mt-sm">
-        <div style="display:flex;justify-content:space-between;align-items:center">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
           <strong style="font-size:0.84rem;color:var(--tangerine)">Concept / Course Outcomes (COs)</strong>
           <button type="button" class="btn btn-outline btn-sm add-co-btn">+ Add CO</button>
         </div>
         <div class="co-rows-box"></div>
+        <div class="add-co-inline-form hidden mt-sm">
+          <div class="link-input-row">
+            <input type="text" class="inline-edit-input new-co-input" placeholder="Enter new Concept/Course Outcome (CO)..."/>
+            <button type="button" class="btn btn-primary btn-sm save-new-co-btn">Add</button>
+            <button type="button" class="btn btn-outline btn-sm cancel-new-co-btn">Cancel</button>
+          </div>
+        </div>
       </div>`;
 
     uCard.querySelector(".ci-edit-btn")?.addEventListener("click", () => uCard.querySelector(".ci-edit-form").classList.toggle("hidden"));
@@ -3811,22 +3798,84 @@ function renderSelectedTextbook(book, isEditableDraft = false) {
       book.units.splice(uIdx, 1); renderSelectedTextbook(book, isEditableDraft);
     });
 
-    const renderOutcomeList = (arr, boxEl, isLo) => {
-      boxEl.innerHTML = "";
-      arr.forEach((txt, oIdx) => {
-        const r = document.createElement("div"); r.className = `outcome-edit-row ${isLo ? "is-lo" : ""}`;
-        r.innerHTML = `<span style="flex:1">${escapeHtml(txt)}</span><div class="action-bar"><button type="button" class="co-copy-btn o-edit" title="Modify">✏️</button><button type="button" class="co-copy-btn o-del" title="Delete">🗑️</button></div>`;
-        r.querySelector(".o-edit").addEventListener("click", () => { const next = prompt(`Edit ${isLo ? "LO" : "CO"}:`, txt); if (next !== null && next.trim()) { arr[oIdx] = next.trim(); renderSelectedTextbook(book, isEditableDraft); } });
-        r.querySelector(".o-del").addEventListener("click", () => { arr.splice(oIdx, 1); renderSelectedTextbook(book, isEditableDraft); });
-        boxEl.appendChild(r);
+    if (!u.cos) u.cos = [];
+    const coBox = uCard.querySelector(".co-rows-box");
+    const renderCoRows = () => {
+      coBox.innerHTML = "";
+      u.cos.forEach((txt, oIdx) => {
+        const r = document.createElement("div"); r.className = "outcome-edit-row";
+        r.innerHTML = `
+          <span class="co-row-text" style="flex:1">${escapeHtml(txt)}</span>
+          <div class="co-inline-edit hidden" style="flex:1;display:flex;gap:6px;align-items:center">
+            <input type="text" class="inline-edit-input co-edit-inp" value="${escapeHtml(txt)}" style="flex:1"/>
+            <button type="button" class="btn btn-primary btn-sm co-edit-save">Save</button>
+            <button type="button" class="btn btn-outline btn-sm co-edit-cancel">Cancel</button>
+          </div>
+          <div class="action-bar co-row-actions">
+            <button type="button" class="co-copy-btn o-edit" title="Modify CO">✏️</button>
+            <button type="button" class="co-copy-btn o-del" title="Delete CO">🗑️</button>
+          </div>`;
+
+        const txtSpan = r.querySelector(".co-row-text");
+        const editWrap = r.querySelector(".co-inline-edit");
+        const actionsWrap = r.querySelector(".co-row-actions");
+        const editInp = r.querySelector(".co-edit-inp");
+
+        const commitEdit = () => {
+          const next = editInp.value.trim();
+          if (next) u.cos[oIdx] = next;
+          renderSelectedTextbook(book, isEditableDraft);
+        };
+
+        r.querySelector(".o-edit").addEventListener("click", () => {
+          txtSpan.classList.add("hidden");
+          actionsWrap.classList.add("hidden");
+          editWrap.classList.remove("hidden");
+          editInp.focus();
+          editInp.select();
+        });
+        r.querySelector(".co-edit-save").addEventListener("click", commitEdit);
+        r.querySelector(".co-edit-cancel").addEventListener("click", () => {
+          editWrap.classList.add("hidden");
+          txtSpan.classList.remove("hidden");
+          actionsWrap.classList.remove("hidden");
+        });
+        editInp.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter") { ev.preventDefault(); commitEdit(); }
+          if (ev.key === "Escape") r.querySelector(".co-edit-cancel").click();
+        });
+        r.querySelector(".o-del").addEventListener("click", () => {
+          u.cos.splice(oIdx, 1);
+          renderSelectedTextbook(book, isEditableDraft);
+        });
+        coBox.appendChild(r);
       });
     };
+    renderCoRows();
 
-    if (!u.los) u.los = []; if (!u.cos) u.cos = [];
-    renderOutcomeList(u.los, uCard.querySelector(".lo-rows-box"), true);
-    renderOutcomeList(u.cos, uCard.querySelector(".co-rows-box"), false);
-    uCard.querySelector(".add-lo-btn").addEventListener("click", () => { const v = prompt("Enter new Learning Outcome (LO):"); if (v && v.trim()) { u.los.push(v.trim()); renderSelectedTextbook(book, isEditableDraft); } });
-    uCard.querySelector(".add-co-btn").addEventListener("click", () => { const v = prompt("Enter new Concept/Course Outcome (CO):"); if (v && v.trim()) { u.cos.push(v.trim()); renderSelectedTextbook(book, isEditableDraft); } });
+    const addCoForm = uCard.querySelector(".add-co-inline-form");
+    const newCoInp = uCard.querySelector(".new-co-input");
+    const commitNewCo = () => {
+      const val = newCoInp.value.trim();
+      if (!val) { newCoInp.focus(); return; }
+      u.cos.push(val);
+      renderSelectedTextbook(book, isEditableDraft);
+    };
+
+    uCard.querySelector(".add-co-btn").addEventListener("click", () => {
+      addCoForm.classList.toggle("hidden");
+      if (!addCoForm.classList.contains("hidden")) newCoInp.focus();
+    });
+    uCard.querySelector(".save-new-co-btn").addEventListener("click", commitNewCo);
+    uCard.querySelector(".cancel-new-co-btn").addEventListener("click", () => {
+      newCoInp.value = "";
+      addCoForm.classList.add("hidden");
+    });
+    newCoInp.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") { ev.preventDefault(); commitNewCo(); }
+      if (ev.key === "Escape") uCard.querySelector(".cancel-new-co-btn").click();
+    });
+
     container.appendChild(uCard);
   });
 }
@@ -4678,14 +4727,36 @@ function init() {
 
   $("#tb-add-unit-btn")?.addEventListener("click", () => {
     if (!state.selectedTextbook) return;
-    const uNum = prompt("Unit Number (e.g., 4):") || String((state.selectedTextbook.units?.length || 0) + 1);
-    const uTitle = prompt("Unit Title:");
-    if (!uTitle || !uTitle.trim()) return;
+    const form = $("#tb-add-unit-form");
+    if (!form) return;
+    form.classList.toggle("hidden");
+    if (!form.classList.contains("hidden")) {
+      if ($("#tb-new-unit-num")) $("#tb-new-unit-num").value = String((state.selectedTextbook.units?.length || 0) + 1);
+      if ($("#tb-new-unit-title")) {
+        $("#tb-new-unit-title").value = "";
+        $("#tb-new-unit-title").focus();
+      }
+    }
+  });
+
+  $("#tb-cancel-new-unit-btn")?.addEventListener("click", () => {
+    $("#tb-add-unit-form")?.classList.add("hidden");
+  });
+
+  $("#tb-save-new-unit-btn")?.addEventListener("click", () => {
+    if (!state.selectedTextbook) return;
+    const uNum = ($("#tb-new-unit-num")?.value || "").trim() || String((state.selectedTextbook.units?.length || 0) + 1);
+    const uTitle = ($("#tb-new-unit-title")?.value || "").trim();
+    if (!uTitle) { $("#tb-new-unit-title")?.focus(); return; }
     state.selectedTextbook.units.push({
-      unit_number: uNum.trim(), unit_title: uTitle.trim(),
+      unit_number: uNum,
+      unit_title: uTitle,
       chapter_intro: { heading: "Chapter Introduction", welcome_message: "", highlights: [] },
-      summary: "", key_concepts: [], los: [], cos: []
+      summary: "",
+      key_concepts: [],
+      cos: []
     });
+    $("#tb-add-unit-form")?.classList.add("hidden");
     renderSelectedTextbook(state.selectedTextbook, true);
   });
 
