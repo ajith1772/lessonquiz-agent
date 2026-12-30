@@ -53,7 +53,7 @@ const state = {
   currentExam: null,
   showAllExamAnswers: false,
   publicPreviewItem: null,
-  publicPreviewShowAnswers: false
+  publicPreviewShowAnswers: false,
   publicPreviewQuizPlaying: false,
   examQuizPlaying: false,
   deepLinkHandled: false
@@ -380,7 +380,7 @@ function resolveDeepLinkAndOpen() {
     item = mediaList.find((m) => m.raw.parentLessonId === id && (!extra || m.raw.id === extra)) || null;
   } else if (kind === "activity") {
     const a = state.sharedActivities.find((x) => (x._docId || x.id) === id);
-    if (a) item = { kind: "activity", kindLabel: a.meta?.type || "Activity", title: a.activity.title, unitLabel: a.unitLabel || "", meta: a.meta, authorName: a.authorName || "Teacher", raw: a };
+    if (a) item = { kind: "activity", kindLabel: a.meta?.type || "Activity", title: a.activity?.title || "Activity", unitLabel: a.unitLabel || "", meta: a.meta, authorName: a.authorName || "Teacher", raw: a };
   } else if (kind === "exam") {
     const e = state.sharedExams.find((x) => (x._docId || x.id) === id);
     if (e) item = { kind: "exam", kindLabel: e.mode === "quiz" ? "MCQ Quiz" : "Exam Paper", title: e.mode === "quiz" ? `${e.meta?.subject || "Subject"} — ${e.meta?.topic || "Topic"}` : e.paper?.exam_title || "Exam", unitLabel: e.unitLabel || "", meta: e.meta, authorName: e.authorName || "Teacher", raw: e };
@@ -416,7 +416,7 @@ async function loadPortalStatsAndPublicShowcase() {
   } catch (err) {
     console.warn("Stats/showcase load:", err.message);
   }
-  }
+}
 
 // ==================== SIGN IN & PROFILE ====================
 function formatAuthError(err) {
@@ -1525,7 +1525,7 @@ function renderSavedList() {
         else { state.mpUnitPlans = [item.payload]; renderMicroPlansWorkspace(); }
         switchTab("lesson");
       } else if (item.savedType === "activity") { renderActivityOutput(item.payload, true); switchTab("activity"); }
-      else if (item.savedType === "exam") { state.showAllExamAnswers = false; renderExamOutput(item.payload, true); switchTab("exam"); }
+      else if (item.savedType === "exam") { state.showAllExamAnswers = false; state.examQuizPlaying = false; renderExamOutput(item.payload, true); switchTab("exam"); }
       else if (item.savedType === "textbook") { renderSelectedTextbook(item.payload, false); switchTab("textbooks"); }
     });
     el.querySelector(".del-btn").addEventListener("click", () => removeSavedItem(item.id));
@@ -2032,6 +2032,9 @@ function renderCustomMediaPlayersInto(box, mediaList, groupId, opts = {}) {
   }
 }
 
+Here is **Part 2 of 2** of **`app.js`**, starting right after `renderCustomMediaPlayersInto` through the end of the file:
+
+```javascript
 // ==================== MICRO PLAN & UNIT PLAN ====================
 function getCurrentUnitKey() { return `${$("#mp-book-select")?.value || "manual"}_${$("#mp-unit-select")?.value || "0"}`; }
 
@@ -2054,7 +2057,7 @@ function getCompletedMicroPlansAndCos(book, unit) {
     if (p.isUnitPlan && p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
       (p.microPlans || []).forEach((mp) => { addCos(mp.selectedCos); addCos(mp.plan?.mapped_cos); matchingPlansMap.set(mp.id, mp); });
     } else if (p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
-      addCos(p.selectedCos); addCos(p.plan?.mapped_cos); matchingPlansMap.set(mp.id, p);
+      addCos(p.selectedCos); addCos(p.plan?.mapped_cos); matchingPlansMap.set(p.id, p);
     }
   });
 
@@ -2062,7 +2065,7 @@ function getCompletedMicroPlansAndCos(book, unit) {
     if (p.isUnitPlan && p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
       (p.microPlans || []).forEach((mp) => { addCos(mp.selectedCos); addCos(mp.plan?.mapped_cos); matchingPlansMap.set(mp.id, mp); });
     } else if (!p.isUnitPlan && p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
-      addCos(p.selectedCos); addCos(p.plan?.mapped_cos); matchingPlansMap.set(mp.id, p);
+      addCos(p.selectedCos); addCos(p.plan?.mapped_cos); matchingPlansMap.set(p.id, p);
     }
   });
 
@@ -2607,12 +2610,14 @@ function renderSharedLessons() {
       <div><span class="${item.isUnitPlan ? "tangerine-badge" : "green-badge"}">${item.isUnitPlan ? "Unit Plan" : "Micro Plan"}</span>
       <strong style="margin-left:6px">${escapeHtml(title)}</strong><div class="muted mt-sm">Class ${escapeHtml(item.meta?.classLevel || "?")} • ${escapeHtml(item.meta?.subject || "")} • By ${escapeHtml(item.authorName || "Teacher")}</div></div>
       <div class="library-item-actions"><button type="button" class="btn btn-primary btn-sm open-btn">Open</button>
+      <button type="button" class="btn btn-outline btn-sm link-shared-btn" title="Copy Share Link">🔗</button>
       <button type="button" class="btn btn-outline btn-sm print-shared-btn" title="Print A4 Portrait">🖨️ Print</button>
       ${state.isAdmin ? `<button type="button" class="btn btn-danger btn-sm admin-del-btn" title="Delete">🗑️</button>` : ""}</div>`;
     el.querySelector(".open-btn").addEventListener("click", () => {
       if (item.isUnitPlan) renderCombinedUnitPlan(item, true);
       else { state.mpUnitPlans = [{ ...item, wasSubmittedOrShared: true }]; renderMicroPlansWorkspace(); }
     });
+    el.querySelector(".link-shared-btn").addEventListener("click", () => copyText(buildShareLink("lesson", docId)).then(() => showToast("Share link copied!")));
     el.querySelector(".print-shared-btn").addEventListener("click", () => printPublicOrShowcaseItemA4({ kind: "lesson", kindLabel: item.isUnitPlan ? "Combined Unit Plan" : "Micro Lesson Plan", title, meta: item.meta || {}, unitLabel: item.unitLabel || "", raw: item }));
     const d = el.querySelector(".admin-del-btn"); if (d) d.addEventListener("click", () => adminDeleteSharedItem("shared_lessons", docId));
     list.appendChild(el);
@@ -3498,8 +3503,9 @@ function renderTextbooksList() {
     const totalCos = (b.units || []).reduce((acc, u) => acc + (u.cos?.length || 0), 0), docId = b._docId || b.id;
     const el = document.createElement("div"); el.className = "library-item";
     el.innerHTML = `<div><span class="green-badge">Class ${escapeHtml(b.classLevel)} • ${escapeHtml(b.subject)}</span> <strong style="margin-left:6px">${escapeHtml(b.title)}</strong><div class="muted mt-sm">${b.units.length} Units • ${totalCos} COs • By ${escapeHtml(b.authorName)}</div></div>
-      <div class="library-item-actions"><button type="button" class="icon-btn sm open-btn" title="View">👁️</button><button type="button" class="icon-btn sm dl-btn" title="Download">⬇️</button>${state.isAdmin ? `<button type="button" class="icon-btn sm admin-del-btn" style="color:var(--danger)" title="Delete">🗑️</button>` : ""}</div>`;
+      <div class="library-item-actions"><button type="button" class="icon-btn sm open-btn" title="View">👁️</button><button type="button" class="icon-btn sm link-btn" title="Copy Share Link">🔗</button><button type="button" class="icon-btn sm dl-btn" title="Download">⬇️</button>${state.isAdmin ? `<button type="button" class="icon-btn sm admin-del-btn" style="color:var(--danger)" title="Delete">🗑️</button>` : ""}</div>`;
     el.querySelector(".open-btn").addEventListener("click", () => renderSelectedTextbook(b, false));
+    el.querySelector(".link-btn").addEventListener("click", () => copyText(buildShareLink("textbook", docId)).then(() => showToast("Share link copied!")));
     el.querySelector(".dl-btn").addEventListener("click", () => downloadTextbookSummary(b));
     const d = el.querySelector(".admin-del-btn"); if (d) d.addEventListener("click", () => adminDeleteSharedItem("textbooks", docId));
     list.appendChild(el);
@@ -3690,10 +3696,12 @@ function renderSharedActivities() {
       <div class="muted mt-sm">Class ${escapeHtml(item.meta?.classLevel || "?")} • ${escapeHtml(item.meta?.subject || "")} • By ${escapeHtml(item.authorName || "Teacher")}</div></div>
       <div class="library-item-actions">
         <button type="button" class="btn btn-primary btn-sm open-btn">Open</button>
+        <button type="button" class="btn btn-outline btn-sm link-shared-btn" title="Copy Share Link">🔗</button>
         <button type="button" class="btn btn-outline btn-sm print-shared-btn">🖨️ Print</button>
         ${state.isAdmin ? `<button type="button" class="btn btn-danger btn-sm admin-del-btn">🗑️</button>` : ""}
       </div>`;
     el.querySelector(".open-btn").addEventListener("click", () => renderActivityOutput(item, true));
+    el.querySelector(".link-shared-btn").addEventListener("click", () => copyText(buildShareLink("activity", docId)).then(() => showToast("Share link copied!")));
     el.querySelector(".print-shared-btn").addEventListener("click", () => printPublicOrShowcaseItemA4({ kind: "activity", kindLabel: item.meta?.type || "Activity", title: item.activity?.title || "Activity", meta: item.meta || {}, unitLabel: item.unitLabel || "", raw: item }));
     const d = el.querySelector(".admin-del-btn"); if (d) d.addEventListener("click", () => adminDeleteSharedItem("shared_activities", docId));
     list.appendChild(el);
@@ -3818,6 +3826,7 @@ async function handleExamSubmit(e) {
     }
 
     state.showAllExamAnswers = false;
+    state.examQuizPlaying = false;
     renderExamOutput(record, false);
     showToast("Assessment generated!");
   } catch (err) {
@@ -3915,10 +3924,12 @@ function renderSharedExams() {
       <div class="muted mt-sm">Class ${escapeHtml(item.meta?.classLevel || "?")} • ${escapeHtml(item.meta?.subject || "")} • By ${escapeHtml(item.authorName || "Teacher")}</div></div>
       <div class="library-item-actions">
         <button type="button" class="btn btn-primary btn-sm open-btn">Open</button>
+        <button type="button" class="btn btn-outline btn-sm link-shared-btn" title="Copy Share Link">🔗</button>
         <button type="button" class="btn btn-outline btn-sm print-shared-btn">🖨️ Print</button>
         ${state.isAdmin ? `<button type="button" class="btn btn-danger btn-sm admin-del-btn">🗑️</button>` : ""}
       </div>`;
-    el.querySelector(".open-btn").addEventListener("click", () => { state.showAllExamAnswers = false; renderExamOutput(item, true); });
+    el.querySelector(".open-btn").addEventListener("click", () => { state.showAllExamAnswers = false; state.examQuizPlaying = false; renderExamOutput(item, true); });
+    el.querySelector(".link-shared-btn").addEventListener("click", () => copyText(buildShareLink("exam", docId)).then(() => showToast("Share link copied!")));
     el.querySelector(".print-shared-btn").addEventListener("click", () => printPublicOrShowcaseItemA4({ kind: "exam", kindLabel: isQ ? "MCQ Quiz" : "Question Paper", title, meta: item.meta || {}, unitLabel: item.unitLabel || "", raw: item }));
     const d = el.querySelector(".admin-del-btn"); if (d) d.addEventListener("click", () => adminDeleteSharedItem("shared_exams", docId));
     list.appendChild(el);
