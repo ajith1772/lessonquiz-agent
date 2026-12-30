@@ -19,7 +19,7 @@ const TB_CONFIRMED_CACHE_KEY = "eduai_tb_confirmed_units_v1";
 const FIRESTORE_SAFE_LIMIT_BYTES = 940 * 1024; // Safe ceiling under Firestore's 1 MiB (1,048,576 B) limit
 
 const state = {
-  activeTab: "lesson",
+  activeTab: "saved",
   homeRole: "teachers",
   homeCategory: "all",
   initError: "",
