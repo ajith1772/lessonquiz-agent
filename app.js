@@ -1,6 +1,3 @@
-Here is the complete, updated **`app.js`** with all four fixes integrated:
-
-```javascript
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
 import {
   getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup,
