@@ -3,8 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#2e7d32" />
   <title>EDuAI — AI Classroom Portal for Teachers and Students</title>
-  <link rel="stylesheet" href="styles.css?v=30" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232e7d32'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='800' font-size='36'%3EE%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css?v=31" />
 </head>
 <body>
   <!-- ==================== LANDING HOME PAGE ==================== -->
@@ -150,6 +153,10 @@
         <button type="button" id="pub-prev-link-btn" class="btn btn-outline btn-sm hidden">🔗 Copy Link</button>
         <button type="button" id="pub-prev-wa-btn" class="btn btn-whatsapp btn-sm hidden">💬 WhatsApp</button>
         <button type="button" id="pub-prev-download-btn" class="btn btn-outline btn-sm hidden">⬇️ Download</button>
+        <select id="pub-prev-print-mode" class="ctx-select" aria-label="Print Copy Mode" title="Student vs Teacher Print Mode">
+          <option value="student">🖨️ Student Copy</option>
+          <option value="teacher">📘 Teacher Copy</option>
+        </select>
         <button type="button" id="pub-prev-print-btn" class="btn btn-primary btn-sm">🖨️ Print / PDF</button>
       </div>
       <div id="pub-prev-body"></div>
@@ -385,6 +392,11 @@
             <option value="11">Class 11</option><option value="12">Class 12</option>
           </select>
           <input id="ctx-admin-subject" type="text" list="subject-suggestions" class="ctx-select hidden" style="min-width:155px" placeholder="All Subjects" aria-label="Admin Subject Filter" />
+
+          <select id="ctx-print-mode" class="ctx-select" aria-label="Print Copy Mode" title="Student Handout vs Teacher Manual Print Mode">
+            <option value="student">🖨️ Print: Student Copy</option>
+            <option value="teacher">📘 Print: Teacher Copy</option>
+          </select>
         </div>
 
         <div id="admin-preview-bar" class="admin-preview-bar hidden">
@@ -394,6 +406,8 @@
           <button type="button" class="btn btn-outline btn-sm preview-mode-btn" data-preview="mobile">📱 Mobile</button>
         </div>
       </div>
+
+      <div id="moderation-notices-bar" class="hidden no-print"></div>
 
       <!-- ==================== TAB 1: MICRO PLAN & UNIT PLAN ==================== -->
       <section id="view-lesson" class="tab-view active">
@@ -539,6 +553,7 @@
                   <span id="act-author-badge" class="tangerine-badge">Draft</span>
                 </div>
                 <div class="action-bar">
+                  <button type="button" id="act-edit-btn" class="btn btn-outline btn-sm">✏️ Edit</button>
                   <button type="button" id="act-print-btn" class="btn btn-primary btn-sm">🖨️ Print</button>
                   <button type="button" id="act-copy-btn" class="btn btn-outline btn-sm">📋 Copy</button>
                   <button type="button" id="act-wa-btn" class="btn btn-whatsapp btn-sm">💬 WhatsApp</button>
@@ -598,6 +613,7 @@
                 </div>
                 <div class="action-bar">
                   <button type="button" id="exam-play-quiz-btn" class="btn btn-tangerine btn-sm hidden">🎮 Play Quiz</button>
+                  <button type="button" id="exam-edit-btn" class="btn btn-outline btn-sm">✏️ Edit</button>
                   <button type="button" id="exam-toggle-answers-btn" class="btn btn-outline btn-sm">👁️ Answers</button>
                   <button type="button" id="exam-export-csv-btn" class="btn btn-primary btn-sm">📊 CSV</button>
                   <button type="button" id="exam-copy-tsv-btn" class="btn btn-outline btn-sm">📋 TSV</button>
@@ -758,6 +774,17 @@
               <button type="button" id="tb-add-unit-btn" class="btn btn-outline btn-sm mt-sm">+ Add Unit Manually</button>
             </div>
 
+            <div id="co-coverage-card" class="card no-print">
+              <div class="section-header">
+                <div>
+                  <h3>📊 Syllabus &amp; CO Coverage</h3>
+                  <p class="muted">Live progress across your active Class &amp; Subject textbooks.</p>
+                </div>
+                <span id="co-coverage-summary-badge" class="green-badge">0% Covered</span>
+              </div>
+              <div id="co-coverage-list" class="coverage-list"></div>
+            </div>
+
             <div id="tb-shared-card" class="card">
               <div class="section-header"><div><h3>Shared Textbooks</h3></div><span id="tb-count-badge" class="green-badge">0</span></div>
               <input id="tb-search" type="search" placeholder="Search textbook, author..." class="mb-sm" />
@@ -876,6 +903,6 @@
   <!-- Toast Notifications -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=30"></script>
+  <script type="module" src="app.js?v=31"></script>
 </body>
 </html>
