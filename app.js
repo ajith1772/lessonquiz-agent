@@ -1,3 +1,6 @@
+Here is the complete, updated **`app.js`** with all four fixes integrated:
+
+```javascript
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
 import {
   getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup,
@@ -16,6 +19,7 @@ const ADMIN_EMAILS = Array.isArray(fbCfg.ADMIN_EMAILS) ? fbCfg.ADMIN_EMAILS : []
 const THEME_KEY = "lessonquiz_theme_v1";
 const FOLLOW_KEY = "eduai_followed_v3";
 const TB_CONFIRMED_CACHE_KEY = "eduai_tb_confirmed_units_v1";
+const FIRESTORE_SAFE_LIMIT_BYTES = 940 * 1024; // Safe ceiling under Firestore's 1 MiB (1,048,576 B) limit
 
 const state = {
   activeTab: "lesson",
@@ -99,6 +103,48 @@ function isUserAdmin(user, profileData = null) {
   if (profileData?.isAdmin === true) return true;
   const email = (user?.email || "").trim().toLowerCase();
   return Boolean(email && ADMIN_EMAILS.map((e) => e.trim().toLowerCase()).includes(email));
+}
+
+function getUtf8ByteSize(obj) {
+  return new TextEncoder().encode(JSON.stringify(obj ?? {})).length;
+}
+
+function assertFirestoreDocSize(docObj, label = "Document") {
+  const bytes = getUtf8ByteSize(docObj);
+  if (bytes > FIRESTORE_SAFE_LIMIT_BYTES) {
+    const kb = Math.round(bytes / 1024);
+    throw new Error(
+      `${label} is too large (${kb} KB) for Firestore's 1 MB limit. Use 🔗 Link URLs instead of large embedded images.`
+    );
+  }
+  return bytes;
+}
+
+async function compressAttachedImageDataUrl(file, maxBytes = 150 * 1024) {
+  return new Promise((resolve, reject) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const attempts = [
+        { maxW: 760, q: 0.68 },
+        { maxW: 640, q: 0.56 },
+        { maxW: 520, q: 0.45 }
+      ];
+      let result = "";
+      for (const { maxW, q } of attempts) {
+        const scale = Math.min(1, maxW / img.width);
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+        result = canvas.toDataURL("image/jpeg", q);
+        if (result.length <= maxBytes) break;
+      }
+      resolve(result);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Invalid image")); };
+    img.src = url;
+  });
 }
 
 // ==================== CORE DATA LOADERS (HOISTED) ====================
@@ -346,6 +392,7 @@ async function handleProfileSubmit(e) {
       profileCompleted: true, updatedAt: new Date().toISOString()
     };
 
+    assertFirestoreDocSize(updated, "Teacher Profile");
     await setDoc(doc(db, "users", state.user.uid), updated, { merge: true });
     state.profile = updated;
     $("#profile-modal").classList.add("hidden");
@@ -1148,18 +1195,34 @@ async function loadSavedItems() {
 }
 
 async function saveToPersonalLibrary(savedType, title, payload) {
-  if (!state.user || !db) return;
-  const record = { id: payload.id || `${savedType}_${Date.now()}`, savedType, title, savedAt: new Date().toISOString(), payload };
-  await setDoc(doc(db, "users", state.user.uid, "saved", record.id), record);
-  if (savedType === "lesson" && payload?.meta?.bookId && payload?.unitLabel && payload?.selectedCos?.length) {
-    await recordCoveredCos(payload.meta.bookId, payload.unitLabel, payload.selectedCos);
+  if (!state.user || !db) return false;
+  try {
+    const record = { id: payload.id || `${savedType}_${Date.now()}`, savedType, title, savedAt: new Date().toISOString(), payload };
+    assertFirestoreDocSize(record, "Saved item");
+    await setDoc(doc(db, "users", state.user.uid, "saved", record.id), record);
+    if (savedType === "lesson" && payload?.meta?.bookId && payload?.unitLabel && payload?.selectedCos?.length) {
+      await recordCoveredCos(payload.meta.bookId, payload.unitLabel, payload.selectedCos);
+    }
+    await loadSavedItems();
+    showToast("Saved!");
+    return true;
+  } catch (err) {
+    showToast(`Save failed: ${err.message}`);
+    console.error("saveToPersonalLibrary error:", err);
+    return false;
   }
-  await loadSavedItems(); showToast("Saved!");
 }
 
 async function removeSavedItem(id) {
-  await deleteDoc(doc(db, "users", state.user.uid, "saved", id));
-  await loadSavedItems(); showToast("Removed from Saved.");
+  if (!state.user || !db) return;
+  try {
+    await deleteDoc(doc(db, "users", state.user.uid, "saved", id));
+    await loadSavedItems();
+    showToast("Removed from Saved.");
+  } catch (err) {
+    showToast(`Remove failed: ${err.message}`);
+    console.error("removeSavedItem error:", err);
+  }
 }
 
 function renderSavedList() {
@@ -1192,29 +1255,61 @@ function renderSavedList() {
 async function submitForApprovalOrPublish({ targetCollection, kindLabel, title, payload, reason = "New Share" }) {
   if (!db || !state.user) return null;
 
-  if (payload?.meta?.bookId && payload?.unitLabel && payload?.selectedCos?.length) {
-    await recordCoveredCos(payload.meta.bookId, payload.unitLabel, payload.selectedCos);
-  }
+  try {
+    if (state.isAdmin) {
+      const publicPayload = { ...payload, isPublic: true, approvedBy: state.user.email || "Admin" };
+      assertFirestoreDocSize(publicPayload, kindLabel || "Document");
+      if (payload?.meta?.bookId && payload?.unitLabel && payload?.selectedCos?.length) {
+        await recordCoveredCos(payload.meta.bookId, payload.unitLabel, payload.selectedCos);
+      }
+      await setDoc(doc(db, targetCollection, publicPayload.id), publicPayload);
+      await deleteDoc(doc(db, "pending_approvals", publicPayload.id)).catch(() => {});
+      await Promise.all([loadAllSharedCollections(), loadPortalStatsAndPublicShowcase()]);
+      showToast("Published directly as Public (Admin)!");
+      return "published";
+    }
 
-  if (state.isAdmin) {
-    const publicPayload = { ...payload, isPublic: true, approvedBy: state.user.email || "Admin" };
-    await setDoc(doc(db, targetCollection, publicPayload.id), publicPayload);
-    await deleteDoc(doc(db, "pending_approvals", publicPayload.id)).catch(() => {});
-    await Promise.all([loadAllSharedCollections(), loadPortalStatsAndPublicShowcase()]);
-    showToast("Published directly as Public (Admin)!");
-    return "published";
-  }
+    const derivedMeta = payload.meta || {
+      classLevel: payload.classLevel || "",
+      subject: payload.subject || "",
+      medium: payload.medium || ""
+    };
+    const derivedUnitLabel = payload.unitLabel || (
+      Array.isArray(payload.units)
+        ? payload.units.map((u) => `U${u.unit_number}: ${u.unit_title}`).slice(0, 3).join(", ")
+        : ""
+    );
 
-  const reqDoc = {
-    id: payload.id, targetCollection, kindLabel, title,
-    meta: payload.meta || {}, unitLabel: payload.unitLabel || "",
-    authorId: state.user.uid, authorName: state.profile.name || state.user.email, authorSchool: state.profile.school || "",
-    status: "pending", reason, submittedAt: new Date().toISOString(), createdAt: new Date().toISOString(), payload
-  };
-  await setDoc(doc(db, "pending_approvals", reqDoc.id), reqDoc);
-  await loadAllSharedCollections();
-  showToast("Submitted for Admin Approval! It will be public once approved.");
-  return "pending";
+    const reqDoc = {
+      id: payload.id,
+      targetCollection,
+      kindLabel,
+      title,
+      meta: derivedMeta,
+      unitLabel: derivedUnitLabel,
+      authorId: state.user.uid,
+      authorName: state.profile.name || state.user.email,
+      authorSchool: state.profile.school || "",
+      status: "pending",
+      reason,
+      submittedAt: new Date().toISOString(),
+      createdAt: new Date().toISOString(),
+      payload
+    };
+    assertFirestoreDocSize(reqDoc, `${kindLabel || "Submission"} (Approval Queue)`);
+
+    if (payload?.meta?.bookId && payload?.unitLabel && payload?.selectedCos?.length) {
+      await recordCoveredCos(payload.meta.bookId, payload.unitLabel, payload.selectedCos);
+    }
+    await setDoc(doc(db, "pending_approvals", reqDoc.id), reqDoc);
+    await loadAllSharedCollections();
+    showToast("Submitted for Admin Approval! It will be public once approved.");
+    return "pending";
+  } catch (err) {
+    showToast(`Share failed: ${err.message}`);
+    console.error("submitForApprovalOrPublish error:", err);
+    return null;
+  }
 }
 
 async function loadAdminCollections() {
@@ -1275,24 +1370,49 @@ function renderApprovalList() {
       </div>`;
 
     el.querySelector(".app-prev-btn").addEventListener("click", () => {
-      const kindMap = { shared_lessons: "lesson", shared_activities: "activity", shared_exams: "exam" };
+      const kindMap = {
+        textbooks: "textbook",
+        shared_lessons: "lesson",
+        shared_activities: "activity",
+        shared_exams: "exam"
+      };
       openPublicPreview({
         kind: kindMap[item.targetCollection] || "lesson", kindLabel: item.kindLabel,
         title: item.title, meta: item.meta || {}, unitLabel: item.unitLabel || "", authorName: item.authorName, raw: item.payload
       });
     });
-    el.querySelector(".app-ok-btn").addEventListener("click", async () => {
-      await setDoc(doc(db, item.targetCollection, item.payload.id), { ...item.payload, isPublic: true });
-      await deleteDoc(doc(db, "pending_approvals", docId));
-      await Promise.all([loadAllSharedCollections(), loadPortalStatsAndPublicShowcase()]);
-      showToast("Approved & published to all users (including media)!");
+
+    el.querySelector(".app-ok-btn").addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        const approvedPayload = { ...item.payload, isPublic: true, approvedBy: state.user?.email || "Admin" };
+        assertFirestoreDocSize(approvedPayload, item.kindLabel || "Approved item");
+        await setDoc(doc(db, item.targetCollection, item.payload.id), approvedPayload);
+        await deleteDoc(doc(db, "pending_approvals", docId));
+        await Promise.all([loadAllSharedCollections(), loadPortalStatsAndPublicShowcase()]);
+        showToast("Approved & published to all users (including media)!");
+      } catch (err) {
+        btn.disabled = false;
+        showToast(`Approve failed: ${err.message}`);
+        console.error("Approve error:", err);
+      }
     });
-    el.querySelector(".app-rej-btn").addEventListener("click", async () => {
+
+    el.querySelector(".app-rej-btn").addEventListener("click", async (e) => {
       if (!confirm("Reject and remove this submission?")) return;
-      await releaseCoveredCos(item.payload);
-      await deleteDoc(doc(db, "pending_approvals", docId));
-      await loadAllSharedCollections();
-      showToast("Submission rejected and CO(s) released.");
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        await releaseCoveredCos(item.payload);
+        await deleteDoc(doc(db, "pending_approvals", docId));
+        await loadAllSharedCollections();
+        showToast("Submission rejected and CO(s) released.");
+      } catch (err) {
+        btn.disabled = false;
+        showToast(`Reject failed: ${err.message}`);
+        console.error("Reject error:", err);
+      }
     });
     list.appendChild(el);
   });
@@ -1372,8 +1492,12 @@ function renderUsersList() {
       let msg = "";
       if (!u.welcomed) {
         msg = `Hello ${u.name || "Teacher"},\nWelcome to our EDuAI Teaching Community! 🎉\nWe are excited to have you (${u.designation || "Teacher"}, ${u.school || ""}) on board for ${assignStr || "your classes"}.\nFeel free to message here anytime for support.`;
-        await setDoc(doc(db, "users", u._docId), { welcomed: true, welcomedAt: new Date().toISOString() }, { merge: true });
-        u.welcomed = true; renderUsersList();
+        try {
+          await setDoc(doc(db, "users", u._docId), { welcomed: true, welcomedAt: new Date().toISOString() }, { merge: true });
+          u.welcomed = true; renderUsersList();
+        } catch (err) {
+          showToast(`Could not mark welcomed: ${err.message}`);
+        }
       } else {
         msg = `Hello ${u.name || "Teacher"}, `;
       }
@@ -1384,48 +1508,68 @@ function renderUsersList() {
     el.querySelector(".u-edit-btn").addEventListener("click", () => modPanel.classList.toggle("hidden"));
     el.querySelector(".um-cancel-btn").addEventListener("click", () => modPanel.classList.add("hidden"));
     el.querySelector(".um-save-btn").addEventListener("click", async () => {
-      const parsedPairs = el.querySelector(".um-pairs").value.split(",").map((s) => s.trim()).filter(Boolean).map((item) => {
-        const [cls, ...rest] = item.split(":");
-        const cStr = (cls || "").trim().toLowerCase() === "all" ? "all" : ((cls || "7").replace(/\D/g, "") || "7");
-        return { classLevel: cStr, subject: rest.join(":").trim() || "General" };
-      });
-      const patch = {
-        name: el.querySelector(".um-name").value.trim() || u.name,
-        mobile: el.querySelector(".um-mobile").value.trim(),
-        designation: el.querySelector(".um-desig").value.trim(),
-        school: el.querySelector(".um-school").value.trim(),
-        preferredMedium: el.querySelector(".um-medium").value,
-        assignments: parsedPairs.length ? parsedPairs : (u.assignments || []),
-        preferredClass: parsedPairs[0]?.classLevel || u.preferredClass || "7",
-        preferredSubject: parsedPairs[0]?.subject || u.preferredSubject || "",
-        updatedAt: new Date().toISOString()
-      };
-      await setDoc(doc(db, "users", u._docId), patch, { merge: true });
-      Object.assign(u, patch); renderUsersList(); showToast(`Updated ${u.name}!`);
+      try {
+        const parsedPairs = el.querySelector(".um-pairs").value.split(",").map((s) => s.trim()).filter(Boolean).map((item) => {
+          const [cls, ...rest] = item.split(":");
+          const cStr = (cls || "").trim().toLowerCase() === "all" ? "all" : ((cls || "7").replace(/\D/g, "") || "7");
+          return { classLevel: cStr, subject: rest.join(":").trim() || "General" };
+        });
+        const patch = {
+          name: el.querySelector(".um-name").value.trim() || u.name,
+          mobile: el.querySelector(".um-mobile").value.trim(),
+          designation: el.querySelector(".um-desig").value.trim(),
+          school: el.querySelector(".um-school").value.trim(),
+          preferredMedium: el.querySelector(".um-medium").value,
+          assignments: parsedPairs.length ? parsedPairs : (u.assignments || []),
+          preferredClass: parsedPairs[0]?.classLevel || u.preferredClass || "7",
+          preferredSubject: parsedPairs[0]?.subject || u.preferredSubject || "",
+          updatedAt: new Date().toISOString()
+        };
+        await setDoc(doc(db, "users", u._docId), patch, { merge: true });
+        Object.assign(u, patch); renderUsersList(); showToast(`Updated ${u.name}!`);
+      } catch (err) {
+        showToast(`User update failed: ${err.message}`);
+        console.error("User update error:", err);
+      }
     });
 
     el.querySelector(".u-adm-btn")?.addEventListener("click", async () => {
       const nextAdmin = !isAdm;
       if (!confirm(`${nextAdmin ? "Grant Admin access to" : "Remove Admin access from"} ${u.name || u.email}?`)) return;
-      if (nextAdmin) await setDoc(doc(db, "admins", u._docId), { email: u.email || "", grantedAt: new Date().toISOString() });
-      else await deleteDoc(doc(db, "admins", u._docId));
-      await setDoc(doc(db, "users", u._docId), { isAdmin: nextAdmin }, { merge: true });
-      u.isAdmin = nextAdmin; renderUsersList(); showToast(`${u.name || u.email} is now ${nextAdmin ? "an Admin" : "a Teacher"}.`);
+      try {
+        if (nextAdmin) await setDoc(doc(db, "admins", u._docId), { email: u.email || "", grantedAt: new Date().toISOString() });
+        else await deleteDoc(doc(db, "admins", u._docId));
+        await setDoc(doc(db, "users", u._docId), { isAdmin: nextAdmin }, { merge: true });
+        u.isAdmin = nextAdmin; renderUsersList(); showToast(`${u.name || u.email} is now ${nextAdmin ? "an Admin" : "a Teacher"}.`);
+      } catch (err) {
+        showToast(`Admin role change failed: ${err.message}`);
+        console.error("Admin role error:", err);
+      }
     });
 
     el.querySelector(".u-blk-btn")?.addEventListener("click", async () => {
       const nextBlocked = !isBlocked;
       if (!confirm(`${nextBlocked ? "Block" : "Unblock"} ${u.name || u.email}?`)) return;
-      await setDoc(doc(db, "users", u._docId), { blocked: nextBlocked }, { merge: true });
-      u.blocked = nextBlocked; renderUsersList(); showToast(`${u.name || u.email} ${nextBlocked ? "blocked" : "unblocked"}.`);
+      try {
+        await setDoc(doc(db, "users", u._docId), { blocked: nextBlocked }, { merge: true });
+        u.blocked = nextBlocked; renderUsersList(); showToast(`${u.name || u.email} ${nextBlocked ? "blocked" : "unblocked"}.`);
+      } catch (err) {
+        showToast(`Block toggle failed: ${err.message}`);
+        console.error("Block toggle error:", err);
+      }
     });
 
     el.querySelector(".u-del-btn")?.addEventListener("click", async () => {
       if (!confirm(`Delete user profile for ${u.name || u.email}? This removes their profile and admin privileges.`)) return;
-      await deleteDoc(doc(db, "admins", u._docId)).catch(() => {});
-      await deleteDoc(doc(db, "users", u._docId));
-      state.allUsers = state.allUsers.filter((x) => x._docId !== u._docId);
-      renderUsersList(); showToast("User deleted.");
+      try {
+        await deleteDoc(doc(db, "admins", u._docId)).catch(() => {});
+        await deleteDoc(doc(db, "users", u._docId));
+        state.allUsers = state.allUsers.filter((x) => x._docId !== u._docId);
+        renderUsersList(); showToast("User deleted.");
+      } catch (err) {
+        showToast(`Delete user failed: ${err.message}`);
+        console.error("Delete user error:", err);
+      }
     });
 
     list.appendChild(el);
@@ -1486,7 +1630,7 @@ function renderCustomMediaPlayersInto(box, mediaList, groupId, opts = {}) {
   const canModify = Boolean(opts.canModify && state.user);
   const canFullscreen = Boolean(opts.canFullscreen && state.user);
 
-  const attachToolbar = (cardEl, m, mIdx) => {
+  const attachToolbar = (cardEl, m, mIdx, onBeforeDelete = null) => {
     if (!canModify && !canFullscreen) return;
     const tb = document.createElement("div"); tb.className = "media-toolbar no-print";
     tb.innerHTML = `<small class="muted">${escapeHtml(m.desc || m.kind)}</small>
@@ -1495,7 +1639,11 @@ function renderCustomMediaPlayersInto(box, mediaList, groupId, opts = {}) {
         ${canModify ? `<button type="button" class="icon-btn sm m-mod-btn" title="Modify">✏️</button><button type="button" class="icon-btn sm m-del-btn" title="Remove">🗑️</button>` : ""}
       </div>`;
     tb.querySelector(".m-full-btn")?.addEventListener("click", () => openMediaFullscreen(m));
-    tb.querySelector(".m-del-btn")?.addEventListener("click", () => { mediaList.splice(mIdx, 1); opts.onChanged?.(); });
+    tb.querySelector(".m-del-btn")?.addEventListener("click", () => {
+      onBeforeDelete?.();
+      mediaList.splice(mIdx, 1);
+      opts.onChanged?.();
+    });
     tb.querySelector(".m-mod-btn")?.addEventListener("click", () => {
       let modForm = cardEl.querySelector(".media-modify-form");
       if (modForm) { modForm.classList.toggle("hidden"); return; }
@@ -1555,27 +1703,50 @@ function renderCustomMediaPlayersInto(box, mediaList, groupId, opts = {}) {
 
   const audioPairs = mediaList.map((m, i) => ({ m, i })).filter((x) => x.m.kind === "audio");
   if (audioPairs.length) {
-    let idx = 0; const ap = document.createElement("div"); ap.className = "custom-audio-box";
+    let idx = 0;
+    const ap = document.createElement("div"); ap.className = "custom-audio-box";
     ap.innerHTML = `<div class="audio-ticker-wrap"><span class="audio-ticker-text" id="ticker-${groupId}"></span></div>
-      <div class="audio-controls-row"><button type="button" class="audio-nav-btn prev-a-btn">⏮</button><button type="button" class="audio-main-btn play-a-btn">▶</button><button type="button" class="audio-nav-btn next-a-btn">⏭</button></div>`;
+      <div class="audio-controls-row"><button type="button" class="audio-nav-btn prev-a-btn">⏮</button><button type="button" class="audio-main-btn play-a-btn">▶</button><button type="button" class="audio-nav-btn next-a-btn">⏭</button></div>
+      <div class="audio-toolbar-slot"></div>`;
     box.appendChild(ap);
-    const tickerEl = ap.querySelector(`#ticker-${groupId}`), playBtn = ap.querySelector(".play-a-btn");
+
+    const tickerEl = ap.querySelector(`#ticker-${groupId}`);
+    const playBtn = ap.querySelector(".play-a-btn");
+    const toolbarSlot = ap.querySelector(".audio-toolbar-slot");
+
+    const syncAudioToolbar = () => {
+      toolbarSlot.innerHTML = "";
+      const active = audioPairs[idx];
+      if (!active) return;
+      attachToolbar(toolbarSlot, active.m, active.i, () => {
+        if (active.m.src && audioEngine.src === active.m.src) audioEngine.pause();
+      });
+    };
+
     const loadTrack = (newIdx, autoPlay) => {
       idx = (newIdx + audioPairs.length) % audioPairs.length;
-      const track = audioPairs[idx].m; tickerEl.textContent = `${track.desc || "Classroom Audio"} (${idx + 1}/${audioPairs.length})`;
-      if (!track.src) { showToast("Local audio file not cloud-synced."); return; }
+      const track = audioPairs[idx].m;
+      tickerEl.textContent = `${track.desc || "Classroom Audio"} (${idx + 1}/${audioPairs.length})`;
+      syncAudioToolbar();
+      if (!track.src) {
+        playBtn.textContent = "▶";
+        if (autoPlay) showToast("Local audio file not cloud-synced.");
+        return;
+      }
       audioEngine.src = track.src;
       if (autoPlay) { audioEngine.play().catch(() => {}); playBtn.textContent = "⏸"; } else { playBtn.textContent = "▶"; }
     };
+
     loadTrack(0, false);
     playBtn.addEventListener("click", () => {
-      const track = audioPairs[idx].m; if (!track?.src) return;
+      const track = audioPairs[idx].m;
+      if (!track?.src) { showToast("Local audio file not cloud-synced."); return; }
       if (audioEngine.src !== track.src) audioEngine.src = track.src;
-      if (audioEngine.paused) { audioEngine.play(); playBtn.textContent = "⏸"; } else { audioEngine.pause(); playBtn.textContent = "▶"; }
+      if (audioEngine.paused) { audioEngine.play().catch(() => {}); playBtn.textContent = "⏸"; }
+      else { audioEngine.pause(); playBtn.textContent = "▶"; }
     });
     ap.querySelector(".prev-a-btn").addEventListener("click", () => loadTrack(idx - 1, true));
     ap.querySelector(".next-a-btn").addEventListener("click", () => loadTrack(idx + 1, true));
-    attachToolbar(ap, audioPairs[idx].m, audioPairs[idx].i);
   }
 }
 
@@ -1601,7 +1772,7 @@ function getCompletedMicroPlansAndCos(book, unit) {
     if (p.isUnitPlan && p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
       (p.microPlans || []).forEach((mp) => { addCos(mp.selectedCos); addCos(mp.plan?.mapped_cos); matchingPlansMap.set(mp.id, mp); });
     } else if (p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
-      addCos(p.selectedCos); addCos(p.plan?.mapped_cos); matchingPlansMap.set(p.id, p);
+      addCos(p.selectedCos); addCos(p.plan?.mapped_cos); matchingPlansMap.set(mp.id, p);
     }
   });
 
@@ -1609,7 +1780,7 @@ function getCompletedMicroPlansAndCos(book, unit) {
     if (p.isUnitPlan && p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
       (p.microPlans || []).forEach((mp) => { addCos(mp.selectedCos); addCos(mp.plan?.mapped_cos); matchingPlansMap.set(mp.id, mp); });
     } else if (!p.isUnitPlan && p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
-      addCos(p.selectedCos); addCos(p.plan?.mapped_cos); matchingPlansMap.set(p.id, p);
+      addCos(p.selectedCos); addCos(p.plan?.mapped_cos); matchingPlansMap.set(mp.id, p);
     }
   });
 
@@ -1768,7 +1939,10 @@ async function generateDiagramFromContext({ title, bb, tlm, prompt }) {
   });
   let cleanSvg = String(res.svg_markup || "").replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, "").replace(/\son\w+="[^"]*"/gi, "").replace(/\son\w+='[^']*'/gi, "").trim();
   if (!cleanSvg.includes("<svg")) throw new Error("Could not build valid SVG diagram.");
-  cleanSvg = cleanSvg.replace(/<svg\b([^>]*)>/i, (m, attrs) => `<svg width="100%"${attrs.replace(/\bwidth\s*=\s*["'][^"']*["']/gi, "")}>`);
+  cleanSvg = cleanSvg
+    .replace(/<svg\b([^>]*)>/i, (m, attrs) => `<svg width="100%"${attrs.replace(/\bwidth\s*=\s*["'][^"']*["']/gi, "")}>`)
+    .replace(/>\s+</g, "><")
+    .replace(/\s{2,}/g, " ");
   return { id: `m_${Date.now()}`, kind: "image", isGeneratedDiagram: true, desc: res.diagram_title || title, src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(cleanSvg)}`, isLocalFile: false };
 }
 
@@ -1968,15 +2142,19 @@ function wireAttachMediaWidget(containerEl, targetArray, labelContext, onUpdate)
   containerEl.querySelector(".sm-link-btn").addEventListener("click", () => containerEl.querySelector(".sm-link-row").classList.toggle("hidden"));
 
   const addFileMedia = async (file) => {
-    const kind = containerEl.querySelector(".sm-kind").value, desc = containerEl.querySelector(".sm-desc").value.trim() || file.name;
-    if (kind === "image") {
-      const part = await compressImageFileToPart(file, 850);
-      targetArray.push({ id: `m_${Date.now()}`, kind: "image", desc, src: `data:image/jpeg;base64,${part.inlineData.data}`, isLocalFile: false });
-    } else {
-      const objUrl = URL.createObjectURL(file), note = kind === "audio" && file.type.startsWith("video/") ? `${desc} (Audio-only from video)` : desc;
-      targetArray.push({ id: `m_${Date.now()}`, kind, desc: note, src: objUrl, isLocalFile: true });
+    try {
+      const kind = containerEl.querySelector(".sm-kind").value, desc = containerEl.querySelector(".sm-desc").value.trim() || file.name;
+      if (kind === "image") {
+        const dataUrl = await compressAttachedImageDataUrl(file);
+        targetArray.push({ id: `m_${Date.now()}`, kind: "image", desc, src: dataUrl, isLocalFile: false });
+      } else {
+        const objUrl = URL.createObjectURL(file), note = kind === "audio" && file.type.startsWith("video/") ? `${desc} (Audio-only from video)` : desc;
+        targetArray.push({ id: `m_${Date.now()}`, kind, desc: note, src: objUrl, isLocalFile: true });
+      }
+      onUpdate(); showToast(`Attached ${kind} to ${labelContext}!`);
+    } catch (err) {
+      showToast(`Attachment failed: ${err.message}`);
     }
-    onUpdate(); showToast(`Attached ${kind} to ${labelContext}!`);
   };
   containerEl.querySelector(".sm-cam-inp").addEventListener("change", (e) => e.target.files?.[0] && addFileMedia(e.target.files[0]));
   containerEl.querySelector(".sm-file-inp").addEventListener("change", (e) => e.target.files?.[0] && addFileMedia(e.target.files[0]));
@@ -2097,7 +2275,7 @@ function renderMicroPlansWorkspace() {
   });
 }
 
-function handleCombineAndSaveUnitPlan() {
+async function handleCombineAndSaveUnitPlan() {
   const book = state.textbooks.find((b) => b.id === $("#mp-book-select")?.value), unit = book ? book.units[Number($("#mp-unit-select")?.value)] : null;
   const { matchingSavedPlans } = getCompletedMicroPlansAndCos(book, unit);
   const mergedMap = new Map();
@@ -2116,7 +2294,7 @@ function handleCombineAndSaveUnitPlan() {
     microPlans: combinedPlans.map(serializeMediaForCloud), authorId: state.user.uid, authorName: state.profile.name || state.user.email, authorSchool: state.profile.school || ""
   };
   renderCombinedUnitPlan(combined, false);
-  saveToPersonalLibrary("lesson", combined.title, combined);
+  await saveToPersonalLibrary("lesson", combined.title, combined);
 }
 
 function renderCombinedUnitPlan(unitPlan, isShared) {
@@ -3684,23 +3862,40 @@ function init() {
   $("#tb-save-btn")?.addEventListener("click", async () => {
     if (!state.selectedTextbook) return;
     const clean = { ...state.selectedTextbook, isDraft: false };
-    await saveToPersonalLibrary("textbook", clean.title, clean);
-    if (state.tbLoadedPdf && clean.pdfHash && state.tbLoadedPdf.pdfHash === clean.pdfHash) {
+    const ok = await saveToPersonalLibrary("textbook", clean.title, clean);
+    if (ok && state.tbLoadedPdf && clean.pdfHash && state.tbLoadedPdf.pdfHash === clean.pdfHash) {
       state.tbLoadedPdf.existingDoc = clean;
       state.tbExistingBookId = clean.id;
       if (state.tbUnitsConfirmed) renderStep5UnitSelector();
     }
   });
 
-  $("#tb-publish-btn")?.addEventListener("click", async () => {
+  $("#tb-publish-btn")?.addEventListener("click", async (e) => {
     if (!state.selectedTextbook) return;
-    const toPublish = { ...state.selectedTextbook, isDraft: false, isPublic: true };
-    await setDoc(doc(db, "textbooks", toPublish.id), toPublish);
-    state.selectedTextbook = toPublish;
-    await Promise.all([loadAllSharedCollections(), loadPortalStatsAndPublicShowcase()]);
-    resetTextbookExtractorForm();
-    $("#tb-shared-card")?.scrollIntoView({ behavior: "smooth" });
-    showToast("Textbook shared to Shared Textbooks!");
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const toPublish = { ...state.selectedTextbook, isDraft: false };
+      const status = await submitForApprovalOrPublish({
+        targetCollection: "textbooks",
+        kindLabel: "Textbook",
+        title: toPublish.title,
+        payload: toPublish,
+        reason: "New Share"
+      });
+      if (status === "published") {
+        state.selectedTextbook = { ...toPublish, isPublic: true };
+        resetTextbookExtractorForm();
+        $("#tb-shared-card")?.scrollIntoView({ behavior: "smooth" });
+      } else if (status === "pending") {
+        state.selectedTextbook = toPublish;
+        if ($("#tb-detail-meta")) {
+          $("#tb-detail-meta").textContent = `${toPublish.medium} • By ${toPublish.authorName} • ${toPublish.units.length} Unit(s) • Pending Admin Approval`;
+        }
+      }
+    } finally {
+      btn.disabled = !$("#tb-verify-checkbox")?.checked;
+    }
   });
 
   $("#tb-use-lesson-btn")?.addEventListener("click", () => { if (state.selectedTextbook) { $("#mp-book-select").value = state.selectedTextbook.id; populateMicroPlanUnits(); switchTab("lesson"); } });
