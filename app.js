@@ -54,6 +54,9 @@ const state = {
   showAllExamAnswers: false,
   publicPreviewItem: null,
   publicPreviewShowAnswers: false
+  publicPreviewQuizPlaying: false,
+  examQuizPlaying: false,
+  deepLinkHandled: false
 };
 
 let auth = null;
@@ -94,6 +97,204 @@ async function copyText(text) {
 function shareWhatsApp(text) {
   const msg = String(text || "").trim().slice(0, 3500);
   window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
+}
+
+function buildShareLink(kind, id, extra = "") {
+  const url = new URL(window.location.href);
+  url.search = "";
+  url.hash = "";
+  url.searchParams.set("res", extra ? `${kind}:${id}:${extra}` : `${kind}:${id}`);
+  return url.toString();
+}
+
+function clearDeepLinkParam() {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has("res")) return;
+  url.searchParams.delete("res");
+  window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+}
+
+function getShowcaseItemShareLink(item) {
+  if (!item?.raw) return "";
+  if (item.kind === "media") {
+    const pid = item.raw.parentLessonId;
+    const mid = item.raw.id || "";
+    return pid ? buildShareLink("media", pid, mid) : "";
+  }
+  const docId = item.raw._docId || item.raw.id;
+  return docId ? buildShareLink(item.kind, docId) : "";
+}
+
+function mountInteractiveSandbox(slotEl, htmlContent, title, label = "Activity") {
+  if (!slotEl || !htmlContent || htmlContent.trim().length <= 20) return;
+  slotEl.innerHTML = `
+    <div class="sandbox-wrap no-print">
+      <div class="sandbox-bar">
+        <span>Interactive ${escapeHtml(label)}</span>
+        <div class="action-bar">
+          <button type="button" class="btn btn-outline btn-sm sb-dl-html-btn" title="Download Offline HTML">⬇️ HTML</button>
+          <button type="button" class="btn btn-primary btn-sm sb-full-btn" title="Fullscreen">⛶ Fullscreen</button>
+        </div>
+      </div>
+      <iframe class="sandbox-frame" sandbox="allow-scripts" allowfullscreen></iframe>
+    </div>`;
+
+  const wrap = slotEl.querySelector(".sandbox-wrap");
+  const frame = slotEl.querySelector(".sandbox-frame");
+  const fullBtn = slotEl.querySelector(".sb-full-btn");
+  frame.srcdoc = htmlContent;
+
+  slotEl.querySelector(".sb-dl-html-btn").addEventListener("click", () => {
+    const trimmed = htmlContent.trim();
+    const standalone = /<html[\s>]/i.test(trimmed)
+      ? trimmed
+      : `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/><title>${escapeHtml(title || "EDuAI Activity")}</title></head><body>${trimmed}</body></html>`;
+    const blob = new Blob([standalone], { type: "text/html;charset=utf-8;" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${(title || "interactive_activity").replace(/[^a-z0-9]+/gi, "_").slice(0, 45)}.html`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    showToast("Offline HTML downloaded!");
+  });
+
+  const syncFullLabel = () => {
+    const isFull = document.fullscreenElement === wrap || wrap.classList.contains("is-pseudo-fullscreen");
+    fullBtn.textContent = isFull ? "✕ Exit Fullscreen" : "⛶ Fullscreen";
+  };
+  document.addEventListener("fullscreenchange", syncFullLabel);
+
+  fullBtn.addEventListener("click", async () => {
+    if (document.fullscreenElement === wrap) {
+      await document.exitFullscreen().catch(() => {});
+      return;
+    }
+    if (wrap.classList.contains("is-pseudo-fullscreen")) {
+      wrap.classList.remove("is-pseudo-fullscreen");
+      syncFullLabel();
+      return;
+    }
+    if (wrap.requestFullscreen) {
+      try {
+        await wrap.requestFullscreen();
+        return;
+      } catch {}
+    }
+    wrap.classList.add("is-pseudo-fullscreen");
+    syncFullLabel();
+  });
+}
+
+function renderInteractiveQuizRunner(containerEl, questions, { title = "Quiz", onExitAndReview } = {}) {
+  if (!containerEl || !questions?.length) return;
+  let currentIndex = 0;
+  const answers = {};
+  let elapsedSecs = 0;
+  let finished = false;
+
+  const formatTime = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  const getScore = () => questions.reduce((acc, q, i) => acc + (answers[i] === q.correct_answer ? 1 : 0), 0);
+
+  const timerId = setInterval(() => {
+    if (!document.body.contains(containerEl) || finished) {
+      clearInterval(timerId);
+      return;
+    }
+    elapsedSecs++;
+    const tEl = containerEl.querySelector(".qr-timer");
+    if (tEl) tEl.textContent = `⏱️ ${formatTime(elapsedSecs)}`;
+  }, 1000);
+
+  const render = () => {
+    const answeredCount = Object.keys(answers).length;
+    const score = getScore();
+
+    if (finished) {
+      const pct = Math.round((score / questions.length) * 100);
+      const msg = pct >= 80 ? "Excellent mastery! 🌟" : pct >= 50 ? "Good effort! Keep practicing. 👍" : "Review the explanations and try again! 💪";
+      containerEl.innerHTML = `
+        <div class="quiz-runner-card quiz-summary-box">
+          <span class="green-badge">Quiz Completed</span>
+          <h3 class="mt-sm">${escapeHtml(title)}</h3>
+          <div class="quiz-score-big">${score} / ${questions.length} (${pct}%)</div>
+          <p class="muted">Time Taken: <strong>${formatTime(elapsedSecs)}</strong> • ${msg}</p>
+          <div class="action-bar mt-md" style="justify-content:center">
+            <button type="button" class="btn btn-primary qr-retry-btn">🔄 Retry Quiz</button>
+            <button type="button" class="btn btn-outline qr-review-btn">📋 Review All Answers</button>
+          </div>
+        </div>`;
+      containerEl.querySelector(".qr-retry-btn").addEventListener("click", () => {
+        clearInterval(timerId);
+        renderInteractiveQuizRunner(containerEl, questions, { title, onExitAndReview });
+      });
+      containerEl.querySelector(".qr-review-btn").addEventListener("click", () => {
+        clearInterval(timerId);
+        onExitAndReview?.(true);
+      });
+      return;
+    }
+
+    const q = questions[currentIndex];
+    const picked = answers[currentIndex] || null;
+    const opts = [
+      { key: "A", text: q.option_a },
+      { key: "B", text: q.option_b },
+      { key: "C", text: q.option_c },
+      { key: "D", text: q.option_d }
+    ];
+
+    containerEl.innerHTML = `
+      <div class="quiz-runner-card">
+        <div class="quiz-runner-bar">
+          <div class="quiz-runner-stats">
+            <span class="tangerine-badge">Q ${currentIndex + 1} / ${questions.length}</span>
+            <span class="green-badge">Score: ${score} / ${answeredCount}</span>
+            <span class="muted qr-timer">⏱️ ${formatTime(elapsedSecs)}</span>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm qr-exit-btn">✖ Exit Quiz</button>
+        </div>
+        <div class="quiz-q-text" style="font-size:1.02rem">${escapeHtml(q.question)}</div>
+        <div class="quiz-opt-list">
+          ${opts.map((o) => {
+            let cls = "";
+            if (picked) {
+              if (o.key === q.correct_answer) cls = "is-correct";
+              else if (o.key === picked) cls = "is-wrong";
+            }
+            return `<button type="button" class="quiz-opt-btn ${cls}" data-opt="${o.key}" ${picked ? "disabled" : ""}><strong>${o.key}.</strong> ${escapeHtml(o.text)}</button>`;
+          }).join("")}
+        </div>
+        <div class="answer-box ${picked ? "" : "hidden"}">
+          <strong>${picked === q.correct_answer ? "✅ Correct!" : `❌ Answer: ${escapeHtml(q.correct_answer)}`}</strong>
+          ${q.explanation ? ` — ${escapeHtml(q.explanation)}` : ""}
+        </div>
+        <div class="quiz-runner-nav">
+          <button type="button" class="btn btn-outline btn-sm qr-prev-btn" ${currentIndex === 0 ? "disabled" : ""}>← Previous</button>
+          <button type="button" class="btn btn-primary btn-sm qr-next-btn">${currentIndex === questions.length - 1 ? "🏁 Finish Quiz" : "Next Question →"}</button>
+        </div>
+      </div>`;
+
+    containerEl.querySelectorAll(".quiz-opt-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (answers[currentIndex]) return;
+        answers[currentIndex] = btn.dataset.opt;
+        render();
+      });
+    });
+    containerEl.querySelector(".qr-prev-btn").addEventListener("click", () => {
+      if (currentIndex > 0) { currentIndex--; render(); }
+    });
+    containerEl.querySelector(".qr-next-btn").addEventListener("click", () => {
+      if (currentIndex < questions.length - 1) { currentIndex++; render(); }
+      else { finished = true; clearInterval(timerId); render(); }
+    });
+    containerEl.querySelector(".qr-exit-btn").addEventListener("click", () => {
+      clearInterval(timerId);
+      onExitAndReview?.(false);
+    });
+  };
+
+  render();
 }
 
 function isUserAdmin(user, profileData = null) {
@@ -158,6 +359,37 @@ async function fetchCollection(colName) {
   }
 }
 
+function resolveDeepLinkAndOpen() {
+  if (state.deepLinkHandled) return;
+  const resParam = new URLSearchParams(window.location.search).get("res");
+  if (!resParam) return;
+  state.deepLinkHandled = true;
+
+  const [kind, id, extra] = resParam.split(":");
+  if (!kind || !id) return;
+
+  let item = null;
+  if (kind === "textbook") {
+    const b = state.textbooks.find((x) => (x._docId || x.id) === id);
+    if (b) item = { kind: "textbook", kindLabel: "Textbook", title: b.title, unitLabel: (b.units || []).map((u) => `U${u.unit_number}: ${u.unit_title}`).slice(0, 3).join(", "), meta: { classLevel: b.classLevel, medium: b.medium, subject: b.subject }, authorName: b.authorName || "Teacher", raw: b };
+  } else if (kind === "lesson") {
+    const l = state.sharedLessons.find((x) => (x._docId || x.id) === id);
+    if (l) item = { kind: "lesson", kindLabel: l.isUnitPlan ? "Unit Plan" : "Micro Plan", title: l.title || `${l.meta?.dayLabel || "Day"}: ${l.plan?.title || ""}`, unitLabel: l.unitLabel || "", meta: l.meta, authorName: l.authorName || "Teacher", raw: l };
+  } else if (kind === "media") {
+    const mediaList = extractSharedMediaShowcaseItems();
+    item = mediaList.find((m) => m.raw.parentLessonId === id && (!extra || m.raw.id === extra)) || null;
+  } else if (kind === "activity") {
+    const a = state.sharedActivities.find((x) => (x._docId || x.id) === id);
+    if (a) item = { kind: "activity", kindLabel: a.meta?.type || "Activity", title: a.activity.title, unitLabel: a.unitLabel || "", meta: a.meta, authorName: a.authorName || "Teacher", raw: a };
+  } else if (kind === "exam") {
+    const e = state.sharedExams.find((x) => (x._docId || x.id) === id);
+    if (e) item = { kind: "exam", kindLabel: e.mode === "quiz" ? "MCQ Quiz" : "Exam Paper", title: e.mode === "quiz" ? `${e.meta?.subject || "Subject"} — ${e.meta?.topic || "Topic"}` : e.paper?.exam_title || "Exam", unitLabel: e.unitLabel || "", meta: e.meta, authorName: e.authorName || "Teacher", raw: e };
+  }
+
+  if (item) openPublicPreview(item);
+  else showToast("Shared resource not found or pending approval.");
+}
+
 async function loadPortalStatsAndPublicShowcase() {
   if (!db) return;
   try {
@@ -180,10 +412,11 @@ async function loadPortalStatsAndPublicShowcase() {
     if ($("#stat-exams")) $("#stat-exams").textContent = String(exams.length);
     updateFollowButtonsUI(followers);
     renderHomeShowcase();
+    resolveDeepLinkAndOpen();
   } catch (err) {
     console.warn("Stats/showcase load:", err.message);
   }
-}
+  }
 
 // ==================== SIGN IN & PROFILE ====================
 function formatAuthError(err) {
@@ -680,23 +913,24 @@ function downloadTextbookSummary(book) {
 
 function extractSharedMediaShowcaseItems() {
   const mediaItems = [];
-  const collectFromMicroPlan = (mp, parentAuthor, parentSchool) => {
+  const collectFromMicroPlan = (mp, parentAuthor, parentSchool, parentLessonId) => {
     const uLabel = mp.unitLabel || "", meta = mp.meta || {};
     const authorName = mp.authorName || parentAuthor || "Teacher", authorSchool = mp.authorSchool || parentSchool || "";
     (mp.plan?.teaching_manual_steps || []).forEach((s) => {
       (s.media || []).forEach((m) => {
         if (!m.src) return;
-        mediaItems.push({ kind: "media", kindLabel: m.kind === "image" ? "Image / Diagram" : m.kind === "audio" ? "Audio" : "Video", title: m.desc || s.step_title || "Classroom Media", unitLabel: uLabel, meta, authorName, raw: { ...m, authorName, authorSchool, meta } });
+        mediaItems.push({ kind: "media", kindLabel: m.kind === "image" ? "Image / Diagram" : m.kind === "audio" ? "Audio" : "Video", title: m.desc || s.step_title || "Classroom Media", unitLabel: uLabel, meta, authorName, raw: { ...m, authorName, authorSchool, meta, parentLessonId } });
       });
     });
     (mp.plan?.cwsn_media || []).forEach((m) => {
       if (!m.src) return;
-      mediaItems.push({ kind: "media", kindLabel: `CWSN ${m.kind === "image" ? "Diagram" : m.kind === "audio" ? "Audio" : "Video"}`, title: m.desc || "CWSN Learning Media", unitLabel: uLabel, meta, authorName, raw: { ...m, authorName, authorSchool, meta } });
+      mediaItems.push({ kind: "media", kindLabel: `CWSN ${m.kind === "image" ? "Diagram" : m.kind === "audio" ? "Audio" : "Video"}`, title: m.desc || "CWSN Learning Media", unitLabel: uLabel, meta, authorName, raw: { ...m, authorName, authorSchool, meta, parentLessonId } });
     });
   };
   state.sharedLessons.forEach((l) => {
-    if (l.isUnitPlan) (l.microPlans || []).forEach((mp) => collectFromMicroPlan(mp, l.authorName, l.authorSchool));
-    else collectFromMicroPlan(l, l.authorName, l.authorSchool);
+    const lid = l._docId || l.id;
+    if (l.isUnitPlan) (l.microPlans || []).forEach((mp) => collectFromMicroPlan(mp, l.authorName, l.authorSchool, lid));
+    else collectFromMicroPlan(l, l.authorName, l.authorSchool, lid);
   });
   return mediaItems;
 }
@@ -709,7 +943,7 @@ function renderHomeShowcase() {
     state.sharedLessons.forEach((l) => allItems.push({ kind: "lesson", kindLabel: l.isUnitPlan ? "Unit Plan" : "Micro Plan", title: l.title || `${l.meta?.dayLabel || "Day"}: ${l.plan?.title || ""}`, unitLabel: l.unitLabel || (l.plan?.mapped_units || []).join(", "), meta: l.meta, authorName: l.authorName || "Teacher", raw: l }));
   }
   extractSharedMediaShowcaseItems().forEach((mi) => allItems.push(mi));
-  state.sharedActivities.forEach((a) => allItems.push({ kind: "activity", kindLabel: a.meta?.type || "Activity", title: a.activity.title, unitLabel: a.unitLabel || "", meta: a.meta, authorName: a.authorName || "Teacher", raw: a }));
+  state.sharedActivities.forEach((a) => allItems.push({ kind: "activity", kindLabel: a.meta?.type || "Activity", title: a.activity?.title || "Activity", unitLabel: a.unitLabel || "", meta: a.meta, authorName: a.authorName || "Teacher", raw: a }));
   state.sharedExams.forEach((e) => allItems.push({ kind: "exam", kindLabel: e.mode === "quiz" ? "MCQ Quiz" : "Exam Paper", title: e.mode === "quiz" ? `${e.meta?.subject || "Subject"} — ${e.meta?.topic || "Topic"}` : e.paper?.exam_title || "Exam", unitLabel: e.unitLabel || "", meta: e.meta, authorName: e.authorName || "Teacher", raw: e }));
 
   const sel = $("#home-filter-subject");
@@ -747,6 +981,7 @@ function renderHomeShowcase() {
     gc.innerHTML = `<div class="showcase-group-head"><strong>${escapeHtml(groupLabel)}</strong><span class="green-badge">${groupItems.length} resource${groupItems.length === 1 ? "" : "s"}</span></div><div class="showcase-items-grid"></div>`;
     const grid = gc.querySelector(".showcase-items-grid");
     groupItems.forEach((item) => {
+      const shareUrl = getShowcaseItemShareLink(item);
       const card = document.createElement("div"); card.className = "showcase-item-card";
       card.innerHTML = `
         <div>
@@ -757,10 +992,19 @@ function renderHomeShowcase() {
         </div>
         <div class="action-bar">
           <button type="button" class="icon-btn sm open-pub-btn" title="Preview" aria-label="Preview">👁️</button>
+          ${shareUrl ? `<button type="button" class="icon-btn sm link-pub-btn" title="Copy Share Link" aria-label="Copy Share Link">🔗</button>` : ""}
           <button type="button" class="icon-btn sm dl-pub-btn" title="Download" aria-label="Download">⬇️</button>
           <button type="button" class="icon-btn sm print-pub-btn" title="Print (A4 Portrait)" aria-label="Print">🖨️</button>
         </div>`;
       card.querySelector(".open-pub-btn").addEventListener("click", () => openPublicPreview(item));
+      card.querySelector(".link-pub-btn")?.addEventListener("click", async () => {
+        try {
+          await copyText(shareUrl);
+          showToast("Direct share link copied!");
+        } catch {
+          showToast("Could not copy link.");
+        }
+      });
       card.querySelector(".dl-pub-btn").addEventListener("click", () => downloadShowcaseItem(item));
       card.querySelector(".print-pub-btn").addEventListener("click", () => printPublicOrShowcaseItemA4(item));
       grid.appendChild(card);
@@ -770,13 +1014,37 @@ function renderHomeShowcase() {
 }
 
 function openPublicPreview(item) {
-  state.publicPreviewItem = item; state.publicPreviewShowAnswers = false;
+  state.publicPreviewItem = item;
+  state.publicPreviewShowAnswers = false;
+  state.publicPreviewQuizPlaying = false;
+
   $("#pub-prev-title").textContent = item.title;
   $("#pub-prev-meta").textContent = `Class ${item.meta?.classLevel || "?"} • ${item.meta?.medium || "English"} • ${item.meta?.subject || "General"} • By ${item.authorName}`;
-  $("#pub-prev-answers-btn").classList.toggle("hidden", item.kind !== "exam");
+
+  const isQuiz = item.kind === "exam" && item.raw?.mode === "quiz";
+  const shareUrl = getShowcaseItemShareLink(item);
+
+  $("#pub-prev-play-quiz-btn")?.classList.toggle("hidden", !isQuiz);
+  if ($("#pub-prev-play-quiz-btn")) $("#pub-prev-play-quiz-btn").textContent = "🎮 Play Quiz";
+  $("#pub-prev-answers-btn")?.classList.toggle("hidden", item.kind !== "exam");
+  $("#pub-prev-link-btn")?.classList.toggle("hidden", !shareUrl);
+  $("#pub-prev-wa-btn")?.classList.toggle("hidden", !shareUrl);
   $("#pub-prev-download-btn")?.classList.remove("hidden");
+
+  if ($("#pub-prev-link-btn")) {
+    $("#pub-prev-link-btn").onclick = async () => {
+      await copyText(shareUrl);
+      showToast("Direct share link copied!");
+    };
+  }
+  if ($("#pub-prev-wa-btn")) {
+    $("#pub-prev-wa-btn").onclick = () => {
+      shareWhatsApp(`📚 *${item.title}* (${item.kindLabel})\nClass ${item.meta?.classLevel || "?"} • ${item.meta?.subject || ""}\nOpen in EDuAI:\n${shareUrl}`);
+    };
+  }
   if ($("#pub-prev-download-btn")) $("#pub-prev-download-btn").onclick = () => downloadShowcaseItem(item);
   if ($("#pub-prev-print-btn")) $("#pub-prev-print-btn").onclick = () => printPublicOrShowcaseItemA4(item);
+
   renderPublicPreviewBody();
   $("#public-preview-modal").classList.remove("hidden");
 }
@@ -840,19 +1108,36 @@ function renderPublicPreviewBody() {
       renderCustomMediaPlayersInto(body.querySelector(`#cwsn-players-${idx}`), mp.plan?.cwsn_media || [], `pub-cwsn-${idx}`, { canModify: false, canFullscreen: canFull });
     });
   } else if (item.kind === "activity") {
-    const act = item.raw.activity, hasW = act.interactive_html && act.interactive_html.trim().length > 20;
+    const act = item.raw.activity || {}, hasW = act.interactive_html && act.interactive_html.trim().length > 20;
     body.innerHTML = `
-      <p><strong>Objective:</strong> ${escapeHtml(act.objective)}</p>
+      <p><strong>Objective:</strong> ${escapeHtml(act.objective || "")}</p>
       <div id="pub-sandbox-slot"></div>
-      <div class="lesson-section"><h4>Content</h4><pre style="white-space:pre-wrap;font-family:inherit">${escapeHtml(act.printable_content)}</pre></div>
-      <div class="lesson-section"><h4>Answer Key</h4><pre style="white-space:pre-wrap;font-family:inherit">${escapeHtml(act.answer_key)}</pre></div>`;
+      <div class="lesson-section"><h4>Content</h4><pre style="white-space:pre-wrap;font-family:inherit">${escapeHtml(act.printable_content || "")}</pre></div>
+      <div class="lesson-section"><h4>Answer Key</h4><pre style="white-space:pre-wrap;font-family:inherit">${escapeHtml(act.answer_key || "")}</pre></div>`;
     if (hasW) {
-      $("#pub-sandbox-slot").innerHTML = `<div class="sandbox-wrap no-print"><div class="sandbox-bar"><span>Interactive ${escapeHtml(item.kindLabel)}</span></div><iframe id="pub-iframe" class="sandbox-frame" sandbox="allow-scripts"></iframe></div>`;
-      $("#pub-iframe").srcdoc = act.interactive_html;
+      mountInteractiveSandbox($("#pub-sandbox-slot"), act.interactive_html, item.title, item.kindLabel);
     }
   } else if (item.kind === "exam") {
     const rec = item.raw, show = state.publicPreviewShowAnswers;
+    if (rec.mode === "quiz" && state.publicPreviewQuizPlaying) {
+      if ($("#pub-prev-play-quiz-btn")) $("#pub-prev-play-quiz-btn").textContent = "📋 Exit Quiz";
+      $("#pub-prev-answers-btn")?.classList.add("hidden");
+      renderInteractiveQuizRunner(body, rec.questions || [], {
+        title: item.title,
+        onExitAndReview: (revealAnswers) => {
+          state.publicPreviewQuizPlaying = false;
+          state.publicPreviewShowAnswers = Boolean(revealAnswers);
+          if ($("#pub-prev-play-quiz-btn")) $("#pub-prev-play-quiz-btn").textContent = "🎮 Play Quiz";
+          $("#pub-prev-answers-btn")?.classList.remove("hidden");
+          renderPublicPreviewBody();
+        }
+      });
+      return;
+    }
+
     if (rec.mode === "quiz") {
+      if ($("#pub-prev-play-quiz-btn")) $("#pub-prev-play-quiz-btn").textContent = "🎮 Play Quiz";
+      $("#pub-prev-answers-btn")?.classList.remove("hidden");
       body.innerHTML = (rec.questions || []).map((q, i) => `
         <div class="quiz-card"><div class="quiz-q-header"><span class="quiz-q-num">Q${i + 1}</span><div class="quiz-q-text">${escapeHtml(q.question)}</div></div>
         <div class="options-grid">
@@ -3381,8 +3666,7 @@ function renderActivityOutput(record, isShared) {
     <div class="lesson-section"><h4>Answer Key</h4><pre style="white-space:pre-wrap;font-family:inherit">${escapeHtml(act.answer_key || "")}</pre></div>`;
 
   if (hasW) {
-    $("#act-sandbox-slot").innerHTML = `<div class="sandbox-wrap no-print"><div class="sandbox-bar"><span>Interactive ${escapeHtml(record.meta?.type || "Activity")}</span></div><iframe id="act-sandbox-iframe" class="sandbox-frame" sandbox="allow-scripts"></iframe></div>`;
-    $("#act-sandbox-iframe").srcdoc = act.interactive_html;
+    mountInteractiveSandbox($("#act-sandbox-slot"), act.interactive_html, act.title || "Activity", record.meta?.type || "Activity");
   }
   sec.scrollIntoView({ behavior: "smooth" });
 }
@@ -3544,7 +3828,9 @@ async function handleExamSubmit(e) {
 }
 
 function renderExamOutput(record, isShared) {
+  if (state.currentExam?.id !== record?.id) state.examQuizPlaying = false;
   state.currentExam = record;
+
   const sec = $("#exam-output-section"); if (!sec) return;
   sec.classList.remove("hidden");
   const isQuiz = record.mode === "quiz";
@@ -3552,10 +3838,30 @@ function renderExamOutput(record, isShared) {
   if ($("#exam-output-title")) $("#exam-output-title").textContent = title;
   if ($("#exam-meta-summary")) $("#exam-meta-summary").textContent = `Class ${record.meta?.classLevel || "?"} • ${record.meta?.subject || ""} • ${isQuiz ? `${(record.questions || []).length} MCQs` : `${record.paper?.total_marks || ""} Marks`}`;
   if ($("#exam-author-badge")) $("#exam-author-badge").textContent = isShared ? `By ${record.authorName || "Teacher"}` : "Draft";
+
+  $("#exam-play-quiz-btn")?.classList.toggle("hidden", !isQuiz);
   $("#exam-export-csv-btn")?.classList.toggle("hidden", !isQuiz);
   $("#exam-copy-tsv-btn")?.classList.toggle("hidden", !isQuiz);
 
   const box = $("#exam-output-container"); if (!box) return;
+  if (isQuiz && state.examQuizPlaying) {
+    if ($("#exam-play-quiz-btn")) $("#exam-play-quiz-btn").textContent = "📋 Exit Quiz";
+    $("#exam-toggle-answers-btn")?.classList.add("hidden");
+    renderInteractiveQuizRunner(box, record.questions || [], {
+      title,
+      onExitAndReview: (revealAnswers) => {
+        state.examQuizPlaying = false;
+        state.showAllExamAnswers = Boolean(revealAnswers);
+        renderExamOutput(record, isShared);
+      }
+    });
+    sec.scrollIntoView({ behavior: "smooth" });
+    return;
+  }
+
+  if ($("#exam-play-quiz-btn")) $("#exam-play-quiz-btn").textContent = "🎮 Play Quiz";
+  $("#exam-toggle-answers-btn")?.classList.remove("hidden");
+
   const show = Boolean(state.showAllExamAnswers);
   if (isQuiz) {
     box.innerHTML = (record.questions || []).map((q, i) => `
@@ -3674,9 +3980,27 @@ function init() {
   $$(".role-tab-btn").forEach((btn) => btn.addEventListener("click", () => setHomeRole(btn.dataset.role)));
   setHomeRole("teachers");
   ["#home-filter-class", "#home-filter-medium", "#home-filter-subject"].forEach((s) => $(s)?.addEventListener("change", renderHomeShowcase));
-  $("#close-pub-prev-btn")?.addEventListener("click", () => $("#public-preview-modal")?.classList.add("hidden"));
-  $("#public-preview-modal")?.addEventListener("click", (e) => { if (e.target.id === "public-preview-modal") $("#public-preview-modal")?.classList.add("hidden"); });
-  $("#pub-prev-answers-btn")?.addEventListener("click", () => { state.publicPreviewShowAnswers = !state.publicPreviewShowAnswers; renderPublicPreviewBody(); });
+  $("#close-pub-prev-btn")?.addEventListener("click", () => {
+    state.publicPreviewQuizPlaying = false;
+    $("#public-preview-modal")?.classList.add("hidden");
+    clearDeepLinkParam();
+  });
+  $("#public-preview-modal")?.addEventListener("click", (e) => {
+    if (e.target.id === "public-preview-modal") {
+      state.publicPreviewQuizPlaying = false;
+      $("#public-preview-modal")?.classList.add("hidden");
+      clearDeepLinkParam();
+    }
+  });
+  $("#pub-prev-play-quiz-btn")?.addEventListener("click", () => {
+    state.publicPreviewQuizPlaying = !state.publicPreviewQuizPlaying;
+    renderPublicPreviewBody();
+  });
+  $("#pub-prev-answers-btn")?.addEventListener("click", () => {
+    state.publicPreviewQuizPlaying = false;
+    state.publicPreviewShowAnswers = !state.publicPreviewShowAnswers;
+    renderPublicPreviewBody();
+  });
 
   $("#open-signin-btn")?.addEventListener("click", openSigninModal);
   $("#close-signin-btn")?.addEventListener("click", () => $("#signin-modal")?.classList.add("hidden"));
@@ -3918,7 +4242,16 @@ function init() {
 
   $("#exam-mode")?.addEventListener("change", () => { const isQ = $("#exam-mode").value === "quiz"; $("#exam-quiz-fields")?.classList.toggle("hidden", !isQ); $("#exam-paper-fields")?.classList.toggle("hidden", isQ); });
   $("#exam-form")?.addEventListener("submit", handleExamSubmit);
-  $("#exam-toggle-answers-btn")?.addEventListener("click", () => { state.showAllExamAnswers = !state.showAllExamAnswers; if (state.currentExam) renderExamOutput(state.currentExam, false); });
+  $("#exam-play-quiz-btn")?.addEventListener("click", () => {
+    if (!state.currentExam || state.currentExam.mode !== "quiz") return;
+    state.examQuizPlaying = !state.examQuizPlaying;
+    renderExamOutput(state.currentExam, false);
+  });
+  $("#exam-toggle-answers-btn")?.addEventListener("click", () => {
+    state.examQuizPlaying = false;
+    state.showAllExamAnswers = !state.showAllExamAnswers;
+    if (state.currentExam) renderExamOutput(state.currentExam, false);
+  });
   $("#exam-export-csv-btn")?.addEventListener("click", exportQuizCsv);
   $("#exam-copy-tsv-btn")?.addEventListener("click", copyQuizTsv);
   $("#exam-print-btn")?.addEventListener("click", () => {
