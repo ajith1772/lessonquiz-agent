@@ -318,7 +318,15 @@
       </div>
 
       <nav class="sidebar-nav">
-        <button type="button" class="nav-item active" data-tab="lesson">
+        <button type="button" class="nav-item active" data-tab="saved">
+          <svg viewBox="0 0 24 24" class="nav-svg"><path d="M17 3H7c-1.1 0-2 .9-2 2v16l7-3 7 3V5c0-1.1-.9-2-2-2z"/></svg>
+          <span>Saved <span class="badge-count" id="saved-badge-desk">0</span></span>
+        </button>
+        <button type="button" class="nav-item" data-tab="textbooks">
+          <svg viewBox="0 0 24 24" class="nav-svg"><path d="M18 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 4h5v8l-2.5-1.5L6 12V4z"/></svg>
+          <span>Textbooks &amp; COs</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="lesson">
           <svg viewBox="0 0 24 24" class="nav-svg"><path d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V9h14v11z"/></svg>
           <span>Micro &amp; Unit Plan</span>
         </button>
@@ -329,14 +337,6 @@
         <button type="button" class="nav-item" data-tab="exam">
           <svg viewBox="0 0 24 24" class="nav-svg"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-2 16l-4-4 1.41-1.41L12 15.17l5.59-5.59L19 11l-7 7zM13 9V3.5L18.5 9H13z"/></svg>
           <span>Exam &amp; Quiz</span>
-        </button>
-        <button type="button" class="nav-item" data-tab="textbooks">
-          <svg viewBox="0 0 24 24" class="nav-svg"><path d="M18 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 4h5v8l-2.5-1.5L6 12V4z"/></svg>
-          <span>Textbooks &amp; COs</span>
-        </button>
-        <button type="button" class="nav-item" data-tab="saved">
-          <svg viewBox="0 0 24 24" class="nav-svg"><path d="M17 3H7c-1.1 0-2 .9-2 2v16l7-3 7 3V5c0-1.1-.9-2-2-2z"/></svg>
-          <span>Saved <span class="badge-count" id="saved-badge-desk">0</span></span>
         </button>
         <button type="button" class="nav-item admin-only-nav hidden" data-tab="approval">
           <svg viewBox="0 0 24 24" class="nav-svg"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
@@ -399,7 +399,7 @@
       <div id="moderation-notices-bar" class="hidden no-print"></div>
 
       <!-- ==================== TAB 1: MICRO PLAN & UNIT PLAN ==================== -->
-      <section id="view-lesson" class="tab-view active">
+      <section id="view-lesson" class="tab-view">
         <div class="desktop-split">
           <div class="card no-print">
             <div class="section-header">
@@ -784,7 +784,7 @@
       </section>
 
       <!-- ==================== TAB 5: SAVED ==================== -->
-      <section id="view-saved" class="tab-view">
+      <section id="view-saved" class="tab-view active">
         <div class="card">
           <div class="section-header">
             <div><h2>🔖 Saved Library</h2><p class="muted">Your personal saved textbooks, micro/unit plans, activities &amp; quizzes.</p></div>
@@ -838,11 +838,11 @@
 
     <!-- Mobile Bottom Icon Nav -->
     <nav class="mobile-bottom-nav no-print" aria-label="Mobile Navigation">
-      <button type="button" class="mob-nav-btn active" data-tab="lesson"><svg viewBox="0 0 24 24" class="nav-svg"><path d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V9h14v11z"/></svg><span>MicroPlan</span></button>
+      <button type="button" class="mob-nav-btn active" data-tab="saved"><svg viewBox="0 0 24 24" class="nav-svg"><path d="M17 3H7c-1.1 0-2 .9-2 2v16l7-3 7 3V5c0-1.1-.9-2-2-2z"/></svg><span>Saved</span></button>
+      <button type="button" class="mob-nav-btn" data-tab="textbooks"><svg viewBox="0 0 24 24" class="nav-svg"><path d="M18 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 4h5v8l-2.5-1.5L6 12V4z"/></svg><span>Books</span></button>
+      <button type="button" class="mob-nav-btn" data-tab="lesson"><svg viewBox="0 0 24 24" class="nav-svg"><path d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V9h14v11z"/></svg><span>MicroPlan</span></button>
       <button type="button" class="mob-nav-btn" data-tab="activity"><svg viewBox="0 0 24 24" class="nav-svg"><path d="M21 6H3c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-10 7H8v3H6v-3H3v-2h3V8h2v3h3v2zm4.5 2c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm4-3c-.83 0-1.5-.67-1.5-1.5S18.67 9 19.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg><span>Activity</span></button>
       <button type="button" class="mob-nav-btn" data-tab="exam"><svg viewBox="0 0 24 24" class="nav-svg"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-2 16l-4-4 1.41-1.41L12 15.17l5.59-5.59L19 11l-7 7zM13 9V3.5L18.5 9H13z"/></svg><span>Exam</span></button>
-      <button type="button" class="mob-nav-btn" data-tab="textbooks"><svg viewBox="0 0 24 24" class="nav-svg"><path d="M18 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 4h5v8l-2.5-1.5L6 12V4z"/></svg><span>Books</span></button>
-      <button type="button" class="mob-nav-btn" data-tab="saved"><svg viewBox="0 0 24 24" class="nav-svg"><path d="M17 3H7c-1.1 0-2 .9-2 2v16l7-3 7 3V5c0-1.1-.9-2-2-2z"/></svg><span>Saved</span></button>
       <button type="button" class="mob-nav-btn admin-only-nav hidden" data-tab="approval"><svg viewBox="0 0 24 24" class="nav-svg"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg><span>Approval</span></button>
       <button type="button" class="mob-nav-btn admin-only-nav hidden" data-tab="users"><svg viewBox="0 0 24 24" class="nav-svg"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg><span>Users</span></button>
     </nav>
