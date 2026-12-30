@@ -4,10 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#2e7d32" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <title>EDuAI — AI Classroom Portal for Teachers and Students</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232e7d32'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='800' font-size='36'%3EE%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="styles.css?v=31" />
+  <link rel="stylesheet" href="styles.css?v=32" />
 </head>
 <body>
   <!-- ==================== LANDING HOME PAGE ==================== -->
@@ -24,6 +26,10 @@
         </div>
 
         <div class="home-top-actions">
+          <button type="button" id="landing-install-btn" class="follow-pill-btn install-pill-btn hidden" title="Install EDuAI App">
+            📲 <span class="install-btn-label">Install</span>
+          </button>
+
           <button type="button" id="landing-follow-btn" class="follow-pill-btn" title="Follow / Unfollow EDuAI">
             <svg viewBox="0 0 24 24" class="nav-svg"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
             <span id="landing-follow-text">Follow</span>
@@ -153,13 +159,27 @@
         <button type="button" id="pub-prev-link-btn" class="btn btn-outline btn-sm hidden">🔗 Copy Link</button>
         <button type="button" id="pub-prev-wa-btn" class="btn btn-whatsapp btn-sm hidden">💬 WhatsApp</button>
         <button type="button" id="pub-prev-download-btn" class="btn btn-outline btn-sm hidden">⬇️ Download</button>
-        <select id="pub-prev-print-mode" class="ctx-select" aria-label="Print Copy Mode" title="Student vs Teacher Print Mode">
+        <select id="pub-prev-print-mode" class="print-mode-select" aria-label="Print Copy Mode" title="Student vs Teacher Print Mode">
           <option value="student">🖨️ Student Copy</option>
           <option value="teacher">📘 Teacher Copy</option>
         </select>
         <button type="button" id="pub-prev-print-btn" class="btn btn-primary btn-sm">🖨️ Print / PDF</button>
       </div>
       <div id="pub-prev-body"></div>
+    </div>
+  </div>
+
+  <!-- ==================== PWA INSTALL GUIDE MODAL ==================== -->
+  <div id="pwa-install-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pwa-install-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="pwa-install-title">📲 Install EDuAI App</h2>
+        <button type="button" id="close-pwa-install-btn" class="icon-btn sm" aria-label="Close">✕</button>
+      </div>
+      <p class="muted" id="pwa-install-instructions" style="line-height:1.6"></p>
+      <div class="modal-actions">
+        <button type="button" id="pwa-install-ok-btn" class="btn btn-primary btn-sm">Got it</button>
+      </div>
     </div>
   </div>
 
@@ -326,6 +346,9 @@
       </nav>
 
       <div class="sidebar-footer">
+        <button type="button" id="desk-install-btn" class="btn btn-outline btn-sm hidden" style="width:100%">
+          📲 Install App
+        </button>
         <button type="button" id="desk-follow-btn" class="follow-pill-btn" style="width:100%;justify-content:center">
           ⭐ <span id="desk-follow-text">Follow</span> (<span id="desk-followers-count">0</span>)
         </button>
@@ -357,6 +380,7 @@
         <span id="mob-admin-badge" class="tangerine-badge hidden">ADMIN</span>
       </div>
       <div class="header-actions horizontal-nowrap">
+        <button type="button" id="mob-install-btn" class="icon-btn sm hidden" title="Install App" aria-label="Install App">📲</button>
         <button type="button" id="mob-follow-btn" class="follow-pill-btn btn-sm">⭐ <span id="mob-followers-count">0</span></button>
         <button type="button" id="mob-open-profile-btn" class="icon-btn sm" title="Profile" aria-label="Profile">
           <img id="mob-avatar-img" class="mini-avatar sm hidden" alt="" />
@@ -369,44 +393,6 @@
 
     <!-- Main Workspace -->
     <div id="workspace-main" class="workspace-main">
-      <!-- Top-Left Same-Line Context Bar + Admin Controls -->
-      <div class="context-bar no-print">
-        <div class="context-inline-left">
-          <span class="context-dot"></span>
-          <span class="ctx-label">Focused:</span>
-          <select id="ctx-medium-select" class="ctx-select" aria-label="Medium">
-            <option value="English">English</option>
-            <option value="Malayalam">Malayalam</option>
-            <option value="Bilingual">Bilingual</option>
-          </select>
-          <select id="ctx-class-subject-select" class="ctx-select" aria-label="Class and Subject"></select>
-          <small id="ctx-profile-only-note" class="muted">(Change in Profile only)</small>
-
-          <select id="ctx-admin-class" class="ctx-select hidden" aria-label="Admin Class Filter">
-            <option value="all">All Classes</option>
-            <option value="1">Class 1</option><option value="2">Class 2</option>
-            <option value="3">Class 3</option><option value="4">Class 4</option>
-            <option value="5">Class 5</option><option value="6">Class 6</option>
-            <option value="7">Class 7</option><option value="8">Class 8</option>
-            <option value="9">Class 9</option><option value="10">Class 10</option>
-            <option value="11">Class 11</option><option value="12">Class 12</option>
-          </select>
-          <input id="ctx-admin-subject" type="text" list="subject-suggestions" class="ctx-select hidden" style="min-width:155px" placeholder="All Subjects" aria-label="Admin Subject Filter" />
-
-          <select id="ctx-print-mode" class="ctx-select" aria-label="Print Copy Mode" title="Student Handout vs Teacher Manual Print Mode">
-            <option value="student">🖨️ Print: Student Copy</option>
-            <option value="teacher">📘 Print: Teacher Copy</option>
-          </select>
-        </div>
-
-        <div id="admin-preview-bar" class="admin-preview-bar hidden">
-          <span class="tangerine-badge">Preview:</span>
-          <button type="button" class="btn btn-outline btn-sm preview-mode-btn active" data-preview="desktop">🖥️ Desktop</button>
-          <button type="button" class="btn btn-outline btn-sm preview-mode-btn" data-preview="tablet">📲 Tablet</button>
-          <button type="button" class="btn btn-outline btn-sm preview-mode-btn" data-preview="mobile">📱 Mobile</button>
-        </div>
-      </div>
-
       <div id="moderation-notices-bar" class="hidden no-print"></div>
 
       <!-- ==================== TAB 1: MICRO PLAN & UNIT PLAN ==================== -->
@@ -517,7 +503,7 @@
             </section>
 
             <div class="card no-print">
-              <div class="section-header"><div><h3>Shared Micro &amp; Unit Plans</h3><p class="muted">Matching your active Class &amp; Subject</p></div></div>
+              <div class="section-header"><div><h3>Shared Micro &amp; Unit Plans</h3><p class="muted">Matching your Class &amp; Subject</p></div></div>
               <input id="shared-lessons-search" type="search" placeholder="Search topic, unit, author..." class="mb-sm" />
               <div id="shared-lessons-list" class="library-list"></div>
             </div>
@@ -778,7 +764,7 @@
               <div class="section-header">
                 <div>
                   <h3>📊 Syllabus &amp; CO Coverage</h3>
-                  <p class="muted">Live progress across your active Class &amp; Subject textbooks.</p>
+                  <p class="muted">Live progress across your Class &amp; Subject textbooks.</p>
                 </div>
                 <span id="co-coverage-summary-badge" class="green-badge">0% Covered</span>
               </div>
@@ -903,6 +889,6 @@
   <!-- Toast Notifications -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=31"></script>
+  <script type="module" src="app.js?v=32"></script>
 </body>
 </html>
