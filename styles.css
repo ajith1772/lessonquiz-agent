@@ -370,7 +370,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
 .inline-edit-area { width: 100%; min-height: 74px; padding: 7px 9px; border: 1px solid var(--green); border-radius: 7px; background: var(--surface); color: var(--text); font: inherit; resize: vertical; }
 
 .sandbox-wrap { border: 2px solid var(--green); border-radius: 10px; overflow: hidden; margin: 12px 0; background: #fff; }
-.sandbox-bar { background: var(--green-soft); color: var(--green); padding: 7px 12px; display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 0.84rem; }
+.sandbox-bar { background: var(--green-soft); color: var(--green); padding: 7px 12px; display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 0.84rem; gap: 8px; flex-wrap: wrap; }
 .sandbox-frame { width: 100%; min-height: 410px; border: none; display: block; background: #fff; }
 
 .error-banner { background: var(--danger-soft); color: var(--danger); border: 1px solid var(--danger); padding: 9px 12px; border-radius: 8px; font-size: 0.88rem; }
@@ -614,7 +614,6 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
   margin: 6px 0;
 }
 
-
 /* ==================== RESPONSIVE (MOBILE & TABLET) ==================== */
 @media (max-width: 959px) {
   .landing-spacer { height: 24px; }
@@ -680,7 +679,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
 
 @media print {
   body { background: #fff !important; color: #000 !important; }
-  .desktop-sidebar, .mobile-topbar, .mobile-bottom-nav, .no-print, .toast-container, .modal-backdrop, .sandbox-bar { display: none !important; }
+  .desktop-sidebar, .mobile-topbar, .mobile-bottom-nav, .no-print, .toast-container, .modal-backdrop, .sandbox-bar, .quiz-runner-bar, .quiz-runner-nav { display: none !important; }
   .workspace-main { margin: 0 !important; padding: 0 !important; border: none !important; max-width: none !important; }
   .desktop-split { display: block !important; }
   .card, .quiz-card { border: none !important; box-shadow: none !important; padding: 4px 0 !important; background: #fff !important; color: #000 !important; }
