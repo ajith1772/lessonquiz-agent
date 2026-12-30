@@ -2032,9 +2032,7 @@ function renderCustomMediaPlayersInto(box, mediaList, groupId, opts = {}) {
   }
 }
 
-Here is **Part 2 of 2** of **`app.js`**, starting right after `renderCustomMediaPlayersInto` through the end of the file:
 
-```javascript
 // ==================== MICRO PLAN & UNIT PLAN ====================
 function getCurrentUnitKey() { return `${$("#mp-book-select")?.value || "manual"}_${$("#mp-unit-select")?.value || "0"}`; }
 
