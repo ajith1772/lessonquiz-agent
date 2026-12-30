@@ -716,13 +716,19 @@
               </div>
 
               <div class="field mt-md">
-                <label for="tb-notes">6. Extra Syllabus Notes <span class="muted">(Defaults to Chapter Intro/Welcome + All LOs &amp; COs)</span></label>
-                <textarea id="tb-notes" rows="3">Extract each selected chapter's Introduction / Welcome Page and all Learning Outcomes (LOs) &amp; Concept Outcomes (COs) clearly.</textarea>
+                <label for="tb-notes">6. Extra Syllabus Notes <span class="muted">(Defaults to Chapter Intro/Welcome + All COs)</span></label>
+                <textarea id="tb-notes" rows="3">Extract each selected chapter's Introduction / Welcome Page and all Concept / Course Outcomes (COs) clearly.</textarea>
                 <div id="tb-notes-suggestions" class="chip-select-list mt-sm">
-                  <button type="button" class="focus-chip tb-note-chip" data-note="Extract each selected chapter's Introduction / Welcome Page and all Learning Outcomes (LOs) &amp; Concept Outcomes (COs) clearly.">💡 Chapter Intro + All LOs &amp; COs</button>
+                  <button type="button" class="focus-chip tb-note-chip" data-note="Extract each selected chapter's Introduction / Welcome Page and all Concept / Course Outcomes (COs) clearly.">💡 Chapter Intro + All COs</button>
                   <button type="button" class="focus-chip tb-note-chip" data-note="Follow SCERT Kerala syllabus terminology (English &amp; Malayalam).">💡 SCERT Kerala Terms</button>
                   <button type="button" class="focus-chip tb-note-chip" data-note="Include key definitions, formulas, and practical activities from each selected chapter.">💡 Formulas &amp; Activities</button>
                   <button type="button" class="focus-chip tb-note-chip" data-note="Focus on exam-relevant competencies and concept maps.">💡 Exam Competencies</button>
+                </div>
+              </div>
+
+              <div id="tb-status" class="info-banner hidden mt-sm"></div>
+              <div id="tb-error" class="error-banner hidden mt-sm" role="alert"></div>
+              <button type="submit" id="tb-submit-btn" class="btn btn-primary mt-md" style="width:100%">Extract Chapter Intro &amp; COs</button>
                 </div>
               </div>
 
@@ -751,10 +757,27 @@
               <div class="verify-gate-bar mb-sm">
                 <label class="terms-agree-label" style="flex:1">
                   <input type="checkbox" id="tb-verify-checkbox" />
-                  <span><strong>I have verified</strong> each Chapter Intro, Unit, LOs &amp; COs below</span>
+                  <span><strong>I have verified</strong> each Chapter Intro, Unit &amp; COs below</span>
                 </label>
                 <div class="action-bar">
                   <button type="button" id="tb-save-btn" class="btn btn-outline btn-sm" disabled>🔖 Save</button>
+                  <button type="button" id="tb-publish-btn" class="btn btn-tangerine btn-sm" disabled>🌐 Share to All</button>
+                </div>
+              </div>
+
+              <div id="tb-units-preview" class="units-preview-list"></div>
+              <button type="button" id="tb-add-unit-btn" class="btn btn-outline btn-sm mt-sm">+ Add Unit Manually</button>
+              <div id="tb-add-unit-form" class="unit-card hidden mt-sm">
+                <strong style="font-size:0.86rem;color:var(--green)">Add Unit Manually</strong>
+                <div class="form-grid-2 mt-sm">
+                  <input type="text" id="tb-new-unit-num" class="inline-edit-input" placeholder="Unit No (e.g., 4)" />
+                  <input type="text" id="tb-new-unit-title" class="inline-edit-input" placeholder="Unit Title" />
+                </div>
+                <div class="action-bar mt-sm">
+                  <button type="button" id="tb-save-new-unit-btn" class="btn btn-primary btn-sm">Save Unit</button>
+                  <button type="button" id="tb-cancel-new-unit-btn" class="btn btn-outline btn-sm">Cancel</button>
+                </div>
+              </div>
                   <button type="button" id="tb-publish-btn" class="btn btn-tangerine btn-sm" disabled>🌐 Share to All</button>
                 </div>
               </div>
