@@ -1,11 +1,13 @@
-const CACHE_NAME = "eduai-shell-v32";
+const CACHE_NAME = "eduai-shell-v33";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./styles.css?v=32",
   "./app.js?v=32",
   "./firebase-config.js",
-  "./manifest.json"
+  "./manifest.json",
+  "./icon-192.png",
+  "./icon-512.png"
 ];
 
 self.addEventListener("install", (event) => {
