@@ -19,7 +19,7 @@ const TB_CONFIRMED_CACHE_KEY = "eduai_tb_confirmed_units_v1";
 const FIRESTORE_SAFE_LIMIT_BYTES = 940 * 1024; // Safe ceiling under Firestore's 1 MiB (1,048,576 B) limit
 
 const state = {
-  activeTab: "saved",
+  activeTab: "library",
   homeRole: "teachers",
   homeCategory: "all",
   initError: "",
@@ -747,6 +747,7 @@ async function handleProfileSubmit(e) {
 
     updateUserUI();
     renderModerationNotices();
+    syncTbMetadataInputsFromContext();
     refreshAllBookDropdowns();
     await Promise.all([
       loadAllSharedCollections({ refreshStatsAndShowcase: true }),
@@ -883,7 +884,7 @@ function printPublicOrShowcaseItemA4(item, modeOverride = null) {
     bodyHtml = `${b.book_summary ? `<p class="muted mb-sm">${escapeHtml(b.book_summary)}</p>` : ""}${unitsHtml}`;
   } else if (item.kind === "lesson") {
     const list = item.raw.isUnitPlan ? (item.raw.microPlans || []) : [item.raw];
-    bodyHtml = list.map((mp, idx) => renderMicroPlanHtml(mp, idx, false)).join("");
+    bodyHtml = list.map((mp, idx) => renderMicroPlanHtml(mp, idx, false, false)).join("");
   } else if (item.kind === "media") {
     const m = item.raw;
     const safeSrc = safeMediaUrl(m.src);
@@ -1238,7 +1239,7 @@ function renderPublicPreviewBody() {
     renderCustomMediaPlayersInto($("#pub-media-slot"), [item.raw], "pub-media-only", { canModify: false, canFullscreen: canFull });
   } else if (item.kind === "lesson") {
     const list = item.raw.isUnitPlan ? (item.raw.microPlans || []) : [item.raw];
-    body.innerHTML = list.map((mp, idx) => renderMicroPlanHtml(mp, idx, false)).join("");
+    body.innerHTML = list.map((mp, idx) => renderMicroPlanHtml(mp, idx, false, false)).join("");
     list.forEach((mp, idx) => {
       (mp.plan?.teaching_manual_steps || mp.plan?.lesson_steps || []).forEach((s, sIdx) => {
         renderCustomMediaPlayersInto(body.querySelector(`#step-players-${idx}-${sIdx}`), s.media || [], `pub-${idx}-${sIdx}`, { canModify: false, canFullscreen: canFull });
@@ -1394,6 +1395,7 @@ function initFirebase() {
       $("#app-shell")?.classList.remove("hidden");
       updateUserUI();
       renderModerationNotices();
+      syncTbMetadataInputsFromContext();
       refreshAllBookDropdowns();
       await Promise.all([
         loadAllSharedCollections({ refreshStatsAndShowcase: true }),
@@ -1467,7 +1469,7 @@ function matchesConcerned(itemMetaOrBook) {
   });
 }
 
-// ==================== SHARED, SAVED & CROSS-LOGIN CO TRACKING ====================
+// ==================== SHARED, LIBRARY & CROSS-LOGIN CO TRACKING ====================
 function normCoText(s) {
   return String(s || "").trim().replace(/\s+/g, " ").toLowerCase();
 }
@@ -1564,6 +1566,7 @@ async function loadAllSharedCollections({ refreshStatsAndShowcase = false } = {}
 }
 
 function renderAllLists() {
+  renderUploadedTextbooksDirectory();
   renderTextbooksList();
   renderCoCoverageDashboard();
   refreshAllBookDropdowns();
@@ -1571,6 +1574,7 @@ function renderAllLists() {
   renderSharedActivities();
   renderSharedExams();
   renderSavedList();
+  renderLibrarySharedSection();
 }
 
 async function adminDeleteSharedItem(colName, itemId) {
@@ -1655,6 +1659,127 @@ function renderSavedList() {
     });
     el.querySelector(".del-btn").addEventListener("click", () => removeSavedItem(item.id));
     list.appendChild(el);
+  });
+}
+
+function renderLibrarySharedSection() {
+  const container = $("#library-shared-groups");
+  const badge = $("#library-shared-count-badge");
+  if (!container) return;
+
+  const q = ($("#library-shared-search")?.value || "").trim().toLowerCase();
+  const typeF = $("#library-shared-filter")?.value || "all";
+
+  const items = [];
+  state.textbooks.forEach((b) => {
+    const meta = { classLevel: b.classLevel, medium: b.medium, subject: b.subject };
+    if (!matchesConcerned(meta)) return;
+    items.push({
+      kind: "textbook", col: "textbooks", kindLabel: "Textbook",
+      title: b.title, unitLabel: (b.units || []).map((u) => `U${u.unit_number}: ${u.unit_title}`).slice(0, 3).join(", "),
+      meta, authorName: b.authorName || "Teacher", authorSchool: b.authorSchool || "", raw: b
+    });
+  });
+
+  state.sharedLessons.forEach((l) => {
+    if (!matchesConcerned(l.meta)) return;
+    items.push({
+      kind: "lesson", col: "shared_lessons", kindLabel: l.isUnitPlan ? "Unit Plan" : "Micro Plan",
+      title: l.isUnitPlan ? l.title : `${l.meta?.dayLabel || "Day"}: ${l.plan?.title || ""}`,
+      unitLabel: l.unitLabel || "", meta: l.meta || {},
+      authorName: l.authorName || "Teacher", authorSchool: l.authorSchool || "", raw: l
+    });
+  });
+
+  state.sharedActivities.forEach((a) => {
+    if (!matchesConcerned(a.meta)) return;
+    items.push({
+      kind: "activity", col: "shared_activities", kindLabel: a.meta?.type || "Activity",
+      title: a.activity?.title || "Activity", unitLabel: a.unitLabel || "",
+      meta: a.meta || {}, authorName: a.authorName || "Teacher", authorSchool: a.authorSchool || "", raw: a
+    });
+  });
+
+  state.sharedExams.forEach((e) => {
+    if (!matchesConcerned(e.meta)) return;
+    const isQ = e.mode === "quiz";
+    items.push({
+      kind: "exam", col: "shared_exams", kindLabel: isQ ? "MCQ Quiz" : "Question Paper",
+      title: isQ ? `${e.meta?.subject || "Subject"} — ${e.meta?.topic || "Quiz"}` : (e.paper?.exam_title || "Exam Paper"),
+      unitLabel: e.unitLabel || "", meta: e.meta || {},
+      authorName: e.authorName || "Teacher", authorSchool: e.authorSchool || "", raw: e
+    });
+  });
+
+  const filtered = items.filter((it) =>
+    (typeF === "all" || it.kind === typeF) &&
+    (!q || `${it.title} ${it.unitLabel} ${it.authorName} ${it.meta?.subject || ""} Class ${it.meta?.classLevel || ""}`.toLowerCase().includes(q))
+  );
+
+  if (badge) badge.textContent = `${filtered.length} shared`;
+  if (!filtered.length) {
+    container.innerHTML = `<p class="muted">No shared items match your concerned Classes &amp; Subjects.</p>`;
+    return;
+  }
+
+  const groups = new Map();
+  filtered.forEach((it) => {
+    const key = `Class ${it.meta?.classLevel || "?"} • ${it.meta?.medium || "English"} • ${it.meta?.subject || "General"}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(it);
+  });
+
+  container.innerHTML = "";
+  groups.forEach((groupItems, groupLabel) => {
+    const details = document.createElement("details");
+    details.className = "library-group-details"; // Collapsed by default
+    details.innerHTML = `
+      <summary>
+        <div class="collapse-summary-left">
+          <span class="collapse-chevron">▸</span>
+          <span>${escapeHtml(groupLabel)}</span>
+        </div>
+        <span class="green-badge">${groupItems.length} resource${groupItems.length === 1 ? "" : "s"}</span>
+      </summary>
+      <div class="library-group-body"></div>`;
+
+    const body = details.querySelector(".library-group-body");
+    groupItems.forEach((item) => {
+      const docId = item.raw._docId || item.raw.id;
+      const row = document.createElement("div");
+      row.className = "library-item";
+      row.innerHTML = `
+        <div style="flex:1;min-width:200px">
+          <span class="${item.kind === "textbook" || item.kind === "lesson" ? "green-badge" : "tangerine-badge"}">${escapeHtml(item.kindLabel)}</span>
+          <strong style="margin-left:6px">${escapeHtml(item.title)}</strong>
+          ${item.unitLabel ? `<div class="muted" style="font-size:0.78rem;margin-top:3px">📚 ${escapeHtml(item.unitLabel)}</div>` : ""}
+          <div class="muted mt-sm">By ${escapeHtml(item.authorName)}</div>
+        </div>
+        <div class="library-item-actions">
+          <button type="button" class="btn btn-primary btn-sm lib-open-btn">Open</button>
+          <button type="button" class="icon-btn sm lib-prev-btn" title="Preview">👁️</button>
+          <button type="button" class="icon-btn sm lib-link-btn" title="Copy Share Link">🔗</button>
+          <button type="button" class="icon-btn sm lib-print-btn" title="Print A4 Portrait">🖨️</button>
+          ${state.isAdmin ? `<button type="button" class="icon-btn sm lib-del-btn" style="color:var(--danger)" title="Admin Delete">🗑️</button>` : ""}
+        </div>`;
+
+      row.querySelector(".lib-open-btn").addEventListener("click", () => {
+        if (item.kind === "textbook") { renderSelectedTextbook(item.raw, false); switchTab("textbooks"); }
+        else if (item.kind === "lesson") {
+          if (item.raw.isUnitPlan) renderCombinedUnitPlan(item.raw, true);
+          else { state.mpUnitPlans = [{ ...item.raw, wasSubmittedOrShared: true }]; renderMicroPlansWorkspace(); }
+          switchTab("lesson");
+        } else if (item.kind === "activity") { renderActivityOutput(item.raw, true); switchTab("activity"); }
+        else if (item.kind === "exam") { state.showAllExamAnswers = false; state.examQuizPlaying = false; state.isEditingExam = false; renderExamOutput(item.raw, true); switchTab("exam"); }
+      });
+      row.querySelector(".lib-prev-btn").addEventListener("click", () => openPublicPreview(item));
+      row.querySelector(".lib-link-btn").addEventListener("click", () => copyText(buildShareLink(item.kind, docId)).then(() => showToast("Share link copied!")));
+      row.querySelector(".lib-print-btn").addEventListener("click", () => printPublicOrShowcaseItemA4(item));
+      row.querySelector(".lib-del-btn")?.addEventListener("click", () => adminDeleteSharedItem(item.col, docId));
+      body.appendChild(row);
+    });
+
+    container.appendChild(details);
   });
 }
 
@@ -2388,6 +2513,7 @@ function getSelectedMicroCos() { return $$("#mp-co-list .mp-co-cb:checked").map(
 function updateCoDrivenFields() {
   const ctx = getActiveContext(), book = state.textbooks.find((b) => b.id === $("#mp-book-select")?.value);
   const unit = book ? book.units[Number($("#mp-unit-select")?.value)] : null, selectedCos = getSelectedMicroCos();
+  const effCls = book?.classLevel || ctx.classLevel, effSubj = book?.subject || ctx.subject;
   if (selectedCos.length && $("#lesson-day")) {
     const tags = selectedCos.map((co, i) => {
       const m = co.match(/CO\s*\d+/i); if (m) return m[0].replace(/\s+/g, "").toUpperCase();
@@ -2416,7 +2542,7 @@ function updateCoDrivenFields() {
   [
     { label: `🎨 AI Image Prompt: Diagram/Blackboard flowchart for "${shortTopic}"`, text: `Include labeled blackboard diagram & visual chart for ${shortTopic}` },
     { label: `🎬 AI Video Prompt: 2-min animated explanation of "${shortTopic}"`, text: `Include 2-min visual animation video script & scene cues for ${shortTopic}` },
-    { label: `▶ YouTube Guide: Search "${shortTopic} Class ${ctx.classLevel} ${ctx.subject}"`, text: `Find YouTube video explaining ${shortTopic} for Class ${ctx.classLevel}` },
+    { label: `▶ YouTube Guide: Search "${shortTopic} Class ${effCls} ${effSubj}"`, text: `Find YouTube video explaining ${shortTopic} for Class ${effCls}` },
     { label: `🧪 Hands-on TLM: Flashcards & real specimens for "${shortTopic}"`, text: `Include flashcards, real specimens & student activity on ${shortTopic}` }
   ].forEach((idea) => {
     const btn = document.createElement("button"); btn.type = "button"; btn.className = "focus-chip"; btn.textContent = idea.label;
@@ -2517,7 +2643,12 @@ async function generateDiagramFromContext({ title, bb, tlm, prompt }) {
 }
 
 async function generateMicroPlanForParams({ book, unit, selectedCos, dayLabel, duration, focusTopic, resources, onRetryStatus = null }) {
-  const ctx = getActiveContext();
+  const baseCtx = getActiveContext();
+  const ctx = {
+    classLevel: book?.classLevel || baseCtx.classLevel,
+    subject: book?.subject || baseCtx.subject,
+    medium: book?.medium || baseCtx.medium
+  };
   const res = await callBackend({
     taskType: ctx.medium === "English" ? "fast" : "accurate",
     systemPrompt:
@@ -2531,7 +2662,7 @@ async function generateMicroPlanForParams({ book, unit, selectedCos, dayLabel, d
   res.teaching_manual_steps = (res.teaching_manual_steps || []).map((s) => ({ ...s, media: s.media || [] }));
   res.cwsn_media = res.cwsn_media || [];
   return {
-    id: `mp_${Date.now()}`, createdAt: new Date().toISOString(), isSavedOrShared: false, wasSubmittedOrShared: false, _isEditing: false,
+    id: `mp_${Date.now()}`, createdAt: new Date().toISOString(), isSavedOrShared: false, wasSubmittedOrShared: false, _isEditing: false, _isExpanded: false,
     meta: { ...ctx, dayLabel, duration, resources, topic: focusTopic, bookId: book?.id || "", bookTitle: book?.title || "" },
     unitLabel: unit ? `Unit ${unit.unit_number}: ${unit.unit_title}` : "", selectedCos, plan: res,
     authorId: state.user.uid, authorName: state.profile.name || state.user.email, authorSchool: state.profile.school || ""
@@ -2563,7 +2694,7 @@ async function handleMicroPlanSubmit(e) {
     selectedCos.forEach((c) => state.mpUsedCoMap[key].add(c));
 
     state.mpUnitPlans.push(mp); $("#lesson-custom-resource").value = "";
-    populateMicroPlanCos(); renderCoCoverageDashboard(); renderMicroPlansWorkspace(); showToast("Micro Plan ready!");
+    populateMicroPlanCos(); renderCoCoverageDashboard(); renderMicroPlansWorkspace(); showToast("Micro Plan ready (collapsed — tap to expand)!");
   } catch (err) { errBox.textContent = err.message; errBox.classList.remove("hidden"); }
   finally { btn.disabled = false; btn.textContent = "Generate Micro Plan"; }
 }
@@ -2571,6 +2702,7 @@ async function handleMicroPlanSubmit(e) {
 function serializeMediaForCloud(mp) {
   const clone = JSON.parse(JSON.stringify(mp));
   delete clone._isEditing;
+  delete clone._isExpanded;
   clone.isSavedOrShared = true;
   delete clone.plan.cwsn_image_prompt; delete clone.plan.cwsn_video_prompt; delete clone.plan.cwsn_youtube_query;
   clone.plan.cwsn_media = (clone.plan.cwsn_media || []).map((m) => (m.isLocalFile ? { ...m, src: "" } : m));
@@ -2621,7 +2753,7 @@ function renderGuideHtml(heading, imgPrompt, vidPrompt, ytQuery, imgBtnClass, vi
     </div>`;
 }
 
-function renderMicroPlanHtml(mp, idx, withActions = true) {
+function renderMicroPlanHtml(mp, idx, withActions = true, collapsible = false) {
   const meta = mp.meta || {}, plan = mp.plan || {};
   const objectives = plan.learning_objectives || plan.learning_outcomes || [];
   const rawSteps = plan.teaching_manual_steps || plan.lesson_steps || [];
@@ -2653,56 +2785,75 @@ function renderMicroPlanHtml(mp, idx, withActions = true) {
     </div>`;
   }).join("");
 
+  const headerTitleHtml = isEditing
+    ? `<div class="form-grid-2" style="width:100%"><input type="text" class="inline-edit-input mp-edit-day" value="${escapeHtml(meta.dayLabel)}"/><input type="text" class="inline-edit-input mp-edit-title" value="${escapeHtml(plan.title)}"/></div>`
+    : `<strong>${escapeHtml(meta.dayLabel || "Lesson")} — ${escapeHtml(plan.title || meta.topic || "")}</strong>
+       <div class="muted">Class ${escapeHtml(meta.classLevel)} • ${escapeHtml(meta.subject)} • ${escapeHtml(meta.duration)} mins • ${escapeHtml(mp.unitLabel || "Manual")}</div>`;
+
+  const actionsHtml = withActions ? `<div class="action-bar no-print">
+    ${isEditing
+      ? `<button type="button" class="btn btn-primary btn-sm mp-save-edit-btn">💾 Save</button><button type="button" class="btn btn-outline btn-sm mp-cancel-edit-btn">✖ Cancel</button>`
+      : `<button type="button" class="icon-btn sm mp-edit-btn" title="Edit In-Place">✏️</button>
+         <button type="button" class="icon-btn sm mp-regen-btn" title="Regenerate">🔄</button>
+         <button type="button" class="icon-btn sm mp-save-btn" title="Save">🔖</button>
+         <button type="button" class="icon-btn sm mp-share-btn" title="${state.isAdmin ? "Share to All" : "Submit for Admin Approval"}">🌐</button>`}
+  </div>` : "";
+
+  const innerBodyHtml = `
+    <div class="lesson-section" style="border-top:none;padding-top:0;margin-top:0"><h4>Target CO(s)</h4>
+      ${isEditing ? `<textarea class="inline-edit-area mp-edit-cos">${escapeHtml((plan.mapped_cos || mp.selectedCos || []).join("\n"))}</textarea>` : `<ul>${(plan.mapped_cos || mp.selectedCos || []).map((c) => `<li>${escapeHtml(c)}</li>`).join("")}</ul>`}
+    </div>
+    <div class="lesson-section"><h4>Objectives</h4>
+      ${isEditing ? `<textarea class="inline-edit-area mp-edit-objs">${escapeHtml(objectives.join("\n"))}</textarea>` : `<ul>${objectives.map((o) => `<li>${escapeHtml(o)}</li>`).join("")}</ul>`}
+    </div>
+    <div class="lesson-section">
+      <div class="lesson-section-header"><h4>Warm-Up</h4>${isEditing ? `<input type="number" class="inline-edit-input mp-edit-wmins" value="${escapeHtml(plan.warm_up?.duration_mins || 5)}" style="width:84px"/>` : `<span class="tangerine-badge">${escapeHtml(plan.warm_up?.duration_mins)}m</span>`}</div>
+      ${isEditing ? `<textarea class="inline-edit-area mp-edit-warmup">${escapeHtml(plan.warm_up?.activity || "")}</textarea>` : `<p>${escapeHtml(plan.warm_up?.activity)}</p>`}
+    </div>
+
+    <div class="lesson-section"><h4>Teaching Manual Steps</h4>${stepsHtml}</div>
+
+    <div class="cwsn-box">
+      <h4>♿ CWSN &amp; Backward Students Support</h4>
+      ${isEditing ? `<textarea class="inline-edit-area mp-edit-cwsn" placeholder="One simple direction per line...">${escapeHtml(cwsnPoints.join("\n"))}</textarea>` : `<ul class="cwsn-points-list">${cwsnPoints.map((pt) => `<li>${escapeHtml(pt)}</li>`).join("")}</ul>`}
+      <div class="cwsn-media-players mt-sm" id="cwsn-players-${idx}"></div>
+      ${showGuides ? renderGuideHtml("🤖 CWSN Content Creation Guide (Image / Video / YouTube)", plan.cwsn_image_prompt, plan.cwsn_video_prompt, plan.cwsn_youtube_query, "cwsn-copy-img-btn", "cwsn-copy-vid-btn", "cwsn-gen-svg-btn") : ""}
+      ${withActions && !isEditing ? renderAttachMediaWidgetHtml("cwsn-media-attach") : ""}
+    </div>
+
+    <div class="lesson-section"><h4>Exit Ticket</h4>
+      ${isEditing ? `<textarea class="inline-edit-area mp-edit-exit">${escapeHtml((plan.exit_ticket || []).map((q) => `${q.question} | ${q.answer}`).join("\n"))}</textarea>` : `<ol>${(plan.exit_ticket || []).map((q) => `<li>${escapeHtml(q.question)} <span class="muted">(${escapeHtml(q.answer)})</span></li>`).join("")}</ol>`}
+    </div>
+
+    <div class="homework-box">
+      <h4>🏠 Follow-Up / Homework</h4>
+      ${isEditing ? `<textarea class="inline-edit-area mp-edit-hw">${escapeHtml(plan.homework || "")}</textarea>` : `<p style="margin:0">${escapeHtml(plan.homework)}</p>`}
+    </div>
+
+    ${isEditing ? `<div class="action-bar mt-md no-print"><button type="button" class="btn btn-primary btn-sm mp-save-edit-bottom-btn">💾 Save In-Place Edits</button><button type="button" class="btn btn-outline btn-sm mp-cancel-edit-bottom-btn">✖ Cancel</button></div>` : ""}`;
+
+  if (collapsible) {
+    const isOpen = Boolean(mp._isEditing || mp._isExpanded);
+    return `
+      <details class="collapsible-card mp-collapsible unit-plan-break" data-mp-index="${idx}" ${isOpen ? "open" : ""}>
+        <summary>
+          <div class="collapse-summary-left">
+            <span class="collapse-chevron">▸</span>
+            <div style="flex:1;min-width:0">${headerTitleHtml}</div>
+          </div>
+          ${actionsHtml}
+        </summary>
+        <div class="collapsible-body lesson-document">${innerBodyHtml}</div>
+      </details>`;
+  }
+
   return `
     <article class="card lesson-document unit-plan-break" data-mp-index="${idx}">
       <div class="toolbar-top">
-        <div style="flex:1;min-width:0">
-          ${isEditing
-            ? `<div class="form-grid-2"><input type="text" class="inline-edit-input mp-edit-day" value="${escapeHtml(meta.dayLabel)}"/><input type="text" class="inline-edit-input mp-edit-title" value="${escapeHtml(plan.title)}"/></div>`
-            : `<h3>${escapeHtml(meta.dayLabel || "Lesson")} — ${escapeHtml(plan.title || meta.topic || "")}</h3>
-               <p class="muted">Class ${escapeHtml(meta.classLevel)} • ${escapeHtml(meta.subject)} • ${escapeHtml(meta.duration)} mins • ${escapeHtml(mp.unitLabel || "Manual")}</p>`}
-        </div>
-        ${withActions ? `<div class="action-bar no-print">
-          ${isEditing
-            ? `<button type="button" class="btn btn-primary btn-sm mp-save-edit-btn">💾 Save</button><button type="button" class="btn btn-outline btn-sm mp-cancel-edit-btn">✖ Cancel</button>`
-            : `<button type="button" class="icon-btn sm mp-edit-btn" title="Edit In-Place">✏️</button>
-               <button type="button" class="icon-btn sm mp-regen-btn" title="Regenerate">🔄</button>
-               <button type="button" class="icon-btn sm mp-save-btn" title="Save">🔖</button>
-               <button type="button" class="icon-btn sm mp-share-btn" title="${state.isAdmin ? "Share to All" : "Submit for Admin Approval"}">🌐</button>`}
-        </div>` : ""}
+        <div style="flex:1;min-width:0">${headerTitleHtml}</div>
+        ${actionsHtml}
       </div>
-
-      <div class="lesson-section"><h4>Target CO(s)</h4>
-        ${isEditing ? `<textarea class="inline-edit-area mp-edit-cos">${escapeHtml((plan.mapped_cos || mp.selectedCos || []).join("\n"))}</textarea>` : `<ul>${(plan.mapped_cos || mp.selectedCos || []).map((c) => `<li>${escapeHtml(c)}</li>`).join("")}</ul>`}
-      </div>
-      <div class="lesson-section"><h4>Objectives</h4>
-        ${isEditing ? `<textarea class="inline-edit-area mp-edit-objs">${escapeHtml(objectives.join("\n"))}</textarea>` : `<ul>${objectives.map((o) => `<li>${escapeHtml(o)}</li>`).join("")}</ul>`}
-      </div>
-      <div class="lesson-section">
-        <div class="lesson-section-header"><h4>Warm-Up</h4>${isEditing ? `<input type="number" class="inline-edit-input mp-edit-wmins" value="${escapeHtml(plan.warm_up?.duration_mins || 5)}" style="width:84px"/>` : `<span class="tangerine-badge">${escapeHtml(plan.warm_up?.duration_mins)}m</span>`}</div>
-        ${isEditing ? `<textarea class="inline-edit-area mp-edit-warmup">${escapeHtml(plan.warm_up?.activity || "")}</textarea>` : `<p>${escapeHtml(plan.warm_up?.activity)}</p>`}
-      </div>
-
-      <div class="lesson-section"><h4>Teaching Manual Steps</h4>${stepsHtml}</div>
-
-      <div class="cwsn-box">
-        <h4>♿ CWSN &amp; Backward Students Support</h4>
-        ${isEditing ? `<textarea class="inline-edit-area mp-edit-cwsn" placeholder="One simple direction per line...">${escapeHtml(cwsnPoints.join("\n"))}</textarea>` : `<ul class="cwsn-points-list">${cwsnPoints.map((pt) => `<li>${escapeHtml(pt)}</li>`).join("")}</ul>`}
-        <div class="cwsn-media-players mt-sm" id="cwsn-players-${idx}"></div>
-        ${showGuides ? renderGuideHtml("🤖 CWSN Content Creation Guide (Image / Video / YouTube)", plan.cwsn_image_prompt, plan.cwsn_video_prompt, plan.cwsn_youtube_query, "cwsn-copy-img-btn", "cwsn-copy-vid-btn", "cwsn-gen-svg-btn") : ""}
-        ${withActions && !isEditing ? renderAttachMediaWidgetHtml("cwsn-media-attach") : ""}
-      </div>
-
-      <div class="lesson-section"><h4>Exit Ticket</h4>
-        ${isEditing ? `<textarea class="inline-edit-area mp-edit-exit">${escapeHtml((plan.exit_ticket || []).map((q) => `${q.question} | ${q.answer}`).join("\n"))}</textarea>` : `<ol>${(plan.exit_ticket || []).map((q) => `<li>${escapeHtml(q.question)} <span class="muted">(${escapeHtml(q.answer)})</span></li>`).join("")}</ol>`}
-      </div>
-
-      <div class="homework-box">
-        <h4>🏠 Follow-Up / Homework</h4>
-        ${isEditing ? `<textarea class="inline-edit-area mp-edit-hw">${escapeHtml(plan.homework || "")}</textarea>` : `<p style="margin:0">${escapeHtml(plan.homework)}</p>`}
-      </div>
-
-      ${isEditing ? `<div class="action-bar mt-md no-print"><button type="button" class="btn btn-primary btn-sm mp-save-edit-bottom-btn">💾 Save In-Place Edits</button><button type="button" class="btn btn-outline btn-sm mp-cancel-edit-bottom-btn">✖ Cancel</button></div>` : ""}
+      ${innerBodyHtml}
     </article>`;
 }
 
@@ -2748,11 +2899,16 @@ function renderMicroPlansWorkspace() {
   updateSaveUnitPlanButton();
 
   const list = $("#mp-microplans-list");
-  list.innerHTML = state.mpUnitPlans.map((mp, idx) => renderMicroPlanHtml(mp, idx, true)).join("");
+  list.innerHTML = state.mpUnitPlans.map((mp, idx) => renderMicroPlanHtml(mp, idx, true, true)).join("");
 
-  list.querySelectorAll("article[data-mp-index]").forEach((card) => {
+  list.querySelectorAll("[data-mp-index]").forEach((card) => {
     const idx = Number(card.dataset.mpIndex), mp = state.mpUnitPlans[idx];
     const canModify = Boolean(state.user && (state.isAdmin || mp.authorId === state.user.uid)), canFull = Boolean(state.user);
+
+    card.addEventListener("toggle", () => { mp._isExpanded = card.open; });
+    card.querySelectorAll("summary .action-bar button, summary input").forEach((el) => {
+      el.addEventListener("click", (ev) => ev.stopPropagation());
+    });
 
     card.querySelectorAll(".lesson-step-card[data-step-idx]").forEach((stepEl) => {
       const sIdx = Number(stepEl.dataset.stepIdx);
@@ -2816,13 +2972,17 @@ function renderMicroPlansWorkspace() {
       } else { showToast("Micro Plan updated in-place!"); }
     };
 
-    card.querySelector(".mp-edit-btn")?.addEventListener("click", () => { mp._isEditing = true; renderMicroPlansWorkspace(); });
-    card.querySelector(".mp-save-edit-btn")?.addEventListener("click", saveInPlaceEdits);
+    card.querySelector(".mp-edit-btn")?.addEventListener("click", (ev) => {
+      ev.preventDefault(); ev.stopPropagation();
+      mp._isEditing = true; mp._isExpanded = true; renderMicroPlansWorkspace();
+    });
+    card.querySelector(".mp-save-edit-btn")?.addEventListener("click", (ev) => { ev.preventDefault(); ev.stopPropagation(); saveInPlaceEdits(); });
     card.querySelector(".mp-save-edit-bottom-btn")?.addEventListener("click", saveInPlaceEdits);
-    card.querySelector(".mp-cancel-edit-btn")?.addEventListener("click", () => { mp._isEditing = false; renderMicroPlansWorkspace(); });
+    card.querySelector(".mp-cancel-edit-btn")?.addEventListener("click", (ev) => { ev.preventDefault(); ev.stopPropagation(); mp._isEditing = false; renderMicroPlansWorkspace(); });
     card.querySelector(".mp-cancel-edit-bottom-btn")?.addEventListener("click", () => { mp._isEditing = false; renderMicroPlansWorkspace(); });
 
-    card.querySelector(".mp-regen-btn")?.addEventListener("click", async () => {
+    card.querySelector(".mp-regen-btn")?.addEventListener("click", async (ev) => {
+      ev.preventDefault(); ev.stopPropagation();
       const btn = card.querySelector(".mp-regen-btn"); btn.disabled = true; btn.textContent = "⏳";
       try {
         const wasShared = Boolean(mp.wasSubmittedOrShared), oldId = mp.id;
@@ -2832,7 +2992,7 @@ function renderMicroPlansWorkspace() {
           book, unit, selectedCos: mp.selectedCos, dayLabel: mp.meta.dayLabel,
           duration: mp.meta.duration, focusTopic: mp.meta.topic, resources: mp.meta.resources
         });
-        regen.id = oldId; regen.wasSubmittedOrShared = wasShared;
+        regen.id = oldId; regen.wasSubmittedOrShared = wasShared; regen._isExpanded = false;
         state.mpUnitPlans[idx] = regen; renderMicroPlansWorkspace();
         if (wasShared && !state.isAdmin) {
           await submitForApprovalOrPublish({ targetCollection: "shared_lessons", kindLabel: "Micro Plan", title: `${regen.meta.dayLabel}: ${regen.plan.title}`, payload: serializeMediaForCloud(regen), reason: "Regenerated Content" });
@@ -2840,11 +3000,13 @@ function renderMicroPlansWorkspace() {
       } catch (err) { showToast(err.message); btn.disabled = false; btn.textContent = "🔄"; }
     });
 
-    card.querySelector(".mp-save-btn")?.addEventListener("click", () => {
+    card.querySelector(".mp-save-btn")?.addEventListener("click", (ev) => {
+      ev.preventDefault(); ev.stopPropagation();
       saveToPersonalLibrary("lesson", `${mp.meta.dayLabel}: ${mp.plan.title}`, serializeMediaForCloud(mp));
     });
 
-    card.querySelector(".mp-share-btn")?.addEventListener("click", async () => {
+    card.querySelector(".mp-share-btn")?.addEventListener("click", async (ev) => {
+      ev.preventDefault(); ev.stopPropagation();
       const payload = serializeMediaForCloud(mp);
       const status = await submitForApprovalOrPublish({ targetCollection: "shared_lessons", kindLabel: "Micro Plan", title: `${mp.meta.dayLabel}: ${mp.plan.title}`, payload, reason: "New Share" });
       if (status === "pending") mp.wasSubmittedOrShared = true;
@@ -2880,9 +3042,17 @@ function renderCombinedUnitPlan(unitPlan, isShared) {
   if ($("#unit-plan-title")) $("#unit-plan-title").textContent = unitPlan.title;
   if ($("#unit-plan-meta")) $("#unit-plan-meta").textContent = `Class ${unitPlan.meta.classLevel} • ${unitPlan.meta.subject} • ${unitPlan.microPlans.length} Combined Micro Plans • By ${unitPlan.authorName}`;
   if ($("#unit-plan-author-badge")) $("#unit-plan-author-badge").textContent = isShared ? `Shared by ${unitPlan.authorName}` : "Saved Unit Plan";
+
+  // Keep Unit Plan collapsed (closed) by default on creation/open
+  const detailsEl = $("#unit-plan-details");
+  if (detailsEl) detailsEl.open = false;
+  if ($("#unit-plan-collapse-title")) $("#unit-plan-collapse-title").textContent = unitPlan.title;
+  if ($("#unit-plan-collapse-sub")) $("#unit-plan-collapse-sub").textContent = `${unitPlan.microPlans.length} Micro Plan(s) inside — click to expand`;
+  if ($("#unit-plan-collapse-badge")) $("#unit-plan-collapse-badge").textContent = `${unitPlan.microPlans.length} Plans`;
+
   const body = $("#unit-plan-body"), canFull = Boolean(state.user);
   if (!body) return;
-  body.innerHTML = unitPlan.microPlans.map((mp, idx) => renderMicroPlanHtml(mp, idx, false)).join("");
+  body.innerHTML = unitPlan.microPlans.map((mp, idx) => renderMicroPlanHtml({ ...mp, _isExpanded: false }, idx, false, true)).join("");
   unitPlan.microPlans.forEach((mp, idx) => {
     (mp.plan?.teaching_manual_steps || mp.plan?.lesson_steps || []).forEach((s, sIdx) => renderCustomMediaPlayersInto(body.querySelector(`#step-players-${idx}-${sIdx}`), s.media || [], `up-${idx}-${sIdx}`, { canModify: false, canFullscreen: canFull }));
     renderCustomMediaPlayersInto(body.querySelector(`#cwsn-players-${idx}`), mp.plan?.cwsn_media || [], `up-cwsn-${idx}`, { canModify: false, canFullscreen: canFull });
@@ -2894,6 +3064,7 @@ function renderSharedLessons() {
   const list = $("#shared-lessons-list"); if (!list) return;
   const q = ($("#shared-lessons-search")?.value || "").trim().toLowerCase();
   const filtered = state.sharedLessons.filter((l) => matchesConcerned(l.meta) && (!q || `${l.title || l.plan?.title || ""} ${l.unitLabel || ""} ${l.authorName || ""}`.toLowerCase().includes(q)));
+  if ($("#shared-lessons-count-badge")) $("#shared-lessons-count-badge").textContent = String(filtered.length);
   list.innerHTML = filtered.length ? "" : `<p class="muted">No shared Micro/Unit Plans match your Class &amp; Subject.</p>`;
   filtered.forEach((item) => {
     const title = item.isUnitPlan ? item.title : `${item.meta?.dayLabel || "Lesson"}: ${item.plan?.title || ""}`, docId = item._docId || item.id;
@@ -2907,7 +3078,7 @@ function renderSharedLessons() {
       ${state.isAdmin ? `<button type="button" class="btn btn-danger btn-sm admin-del-btn" title="Delete">🗑️</button>` : ""}</div>`;
     el.querySelector(".open-btn").addEventListener("click", () => {
       if (item.isUnitPlan) renderCombinedUnitPlan(item, true);
-      else { state.mpUnitPlans = [{ ...item, wasSubmittedOrShared: true }]; renderMicroPlansWorkspace(); }
+      else { state.mpUnitPlans = [{ ...item, wasSubmittedOrShared: true, _isExpanded: false }]; renderMicroPlansWorkspace(); }
     });
     el.querySelector(".link-shared-btn").addEventListener("click", () => copyText(buildShareLink("lesson", docId)).then(() => showToast("Share link copied!")));
     el.querySelector(".print-shared-btn").addEventListener("click", () => printPublicOrShowcaseItemA4({ kind: "lesson", kindLabel: item.isUnitPlan ? "Combined Unit Plan" : "Micro Lesson Plan", title, meta: item.meta || {}, unitLabel: item.unitLabel || "", authorName: item.authorName || "", authorSchool: item.authorSchool || "", raw: item }));
@@ -2984,6 +3155,32 @@ function renderCoCoverageDashboard() {
 }
 
 // ==================== PDF & IMAGE TEXTBOOK EXTRACTOR ====================
+function inferClassFromText(text) {
+  const s = String(text || "");
+  const romanMap = { I: "1", II: "2", III: "3", IV: "4", V: "5", VI: "6", VII: "7", VIII: "8", IX: "9", X: "10", XI: "11", XII: "12" };
+  const mNum = s.match(/\b(?:standard|std|class|grade)\s*[:.\-–]?\s*(1[0-2]|[1-9])\b/i);
+  if (mNum) return mNum[1];
+  const mRom = s.match(/\b(?:standard|std|class|grade)\s*[:.\-–]?\s*(XII|XI|IX|X|VIII|VII|VI|IV|V|III|II|I)\b/i);
+  if (mRom) return romanMap[mRom[1].toUpperCase()] || "";
+  return "";
+}
+
+function normalizeClassValue(val, fallbackText = "") {
+  const raw = String(val || "").trim();
+  if (/^(1[0-2]|[1-9])$/.test(raw)) return raw;
+  const inferred = inferClassFromText(raw) || inferClassFromText(fallbackText);
+  if (inferred) return inferred;
+  const romanOnly = { I: "1", II: "2", III: "3", IV: "4", V: "5", VI: "6", VII: "7", VIII: "8", IX: "9", X: "10", XI: "11", XII: "12" }[raw.toUpperCase()];
+  return romanOnly || "";
+}
+
+function syncTbMetadataInputsFromContext() {
+  const ctx = getActiveContext();
+  if ($("#tb-class")) $("#tb-class").value = ctx.classLevel || "7";
+  if ($("#tb-subject") && !$("#tb-subject").value.trim()) $("#tb-subject").value = ctx.subject === "General" ? "" : ctx.subject;
+  if ($("#tb-medium")) $("#tb-medium").value = ctx.medium || "English";
+}
+
 function normalizeUnitNum(num) {
   return String(num ?? "")
     .trim()
@@ -3234,6 +3431,9 @@ const TEXTBOOK_TOC_SCHEMA = {
   type: "OBJECT",
   properties: {
     detected_title: { type: "STRING" },
+    detected_class: { type: "STRING" },
+    detected_subject: { type: "STRING" },
+    detected_medium: { type: "STRING" },
     sample_pdf_page: { type: "INTEGER" },
     sample_printed_page: { type: "INTEGER" },
     units: {
@@ -3252,7 +3452,7 @@ const TEXTBOOK_TOC_SCHEMA = {
       }
     }
   },
-  required: ["detected_title", "units"]
+  required: ["detected_title", "detected_class", "detected_subject", "detected_medium", "units"]
 };
 
 const TEXTBOOK_L6_SCHEMA = {
@@ -3316,7 +3516,11 @@ async function handlePdfFileSelected(file) {
         ? `"${existing.title}" is already shared (${extractedUnitCount} unit(s) extracted). Continue to extract remaining units and merge them into the shared textbook.`
         : `"${existing.title}" is already registered (${extractedUnitCount} unit(s) extracted). You can continue with the remaining units or start fresh.`;
       $("#tb-resume-prompt")?.classList.remove("hidden");
-      if ($("#tb-title")) $("#tb-title").value = existing.title;
+      if ($("#tb-title")) $("#tb-title").value = existing.title || "";
+      const infCls = normalizeClassValue(existing.classLevel, existing.title);
+      if ($("#tb-class") && infCls) $("#tb-class").value = infCls;
+      if ($("#tb-subject") && existing.subject) $("#tb-subject").value = existing.subject;
+      if ($("#tb-medium") && existing.medium) $("#tb-medium").value = existing.medium;
     }
 
     const pdfjsLib = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.8.69/build/pdf.min.mjs");
@@ -3373,7 +3577,7 @@ async function detectTitleAndUnitsFromPdf() {
   const waitBox = $("#tb-please-wait"), errEl = $("#tb-error");
   errEl.classList.add("hidden");
   waitBox.classList.remove("hidden");
-  $("#tb-please-wait-text").textContent = "Please wait — auto-detecting Book Title, Units & exact PDF Page Numbers...";
+  $("#tb-please-wait-text").textContent = "Please wait — auto-detecting Book Title, Class, Subject, Units & exact PDF Page Numbers...";
 
   state.tbUnitsConfirmed = false;
   $("#tb-step5-wrap")?.classList.add("hidden");
@@ -3392,14 +3596,15 @@ async function detectTitleAndUnitsFromPdf() {
     const endP = m ? Math.min(numPages, Math.max(startP, Number(m[2])), startP + 14) : Math.min(numPages, isScanned ? 9 : 14);
 
     let parts = [];
+    let openingCombinedText = "";
     if (isScanned) {
       parts = await renderPdfPagesToImages(pdf, startP, Math.min(endP, startP + 8), $("#tb-please-wait-text"));
     } else {
-      const openingText = pagesText.slice(startP - 1, endP).map((s) => {
+      openingCombinedText = pagesText.slice(startP - 1, endP).map((s) => {
         const printed = pageMapInfo?.pdfToPrinted?.get(s.page);
         return `\n--- PDF Page ${s.page}${printed ? ` (Printed Book Page ${printed})` : ""} ---\n${s.text}`;
       }).join("");
-      parts = [{ text: openingText.slice(0, 60000) }];
+      parts = [{ text: openingCombinedText.slice(0, 60000) }];
     }
 
     const offsetNote = pageMapInfo?.offset !== null
@@ -3412,13 +3617,15 @@ async function detectTitleAndUnitsFromPdf() {
       systemPrompt:
         "Inspect the opening pages (Cover, Title Page, and Table of Contents) of this textbook PDF.\n" +
         "1) Return detected_title (clean full textbook title).\n" +
-        "2) Read the Table of Contents carefully. Do NOT assume printed pages start from 1, 2, 3 (Part II textbooks continue printed page numbers from Part I, e.g., 89, 105, 123).\n" +
-        "3) For EACH unit, return:\n" +
+        "2) Return detected_class as digits \"1\"..\"12\" ONLY (convert Standard V / Std V / Class V -> \"5\", Standard VIII -> \"8\", etc.).\n" +
+        "3) Return detected_subject (e.g. \"Social Science\", \"Basic Science\", \"Mathematics\", \"English\", \"Malayalam\") and detected_medium (\"English\", \"Malayalam\", or \"Bilingual\").\n" +
+        "4) Read the Table of Contents carefully. Do NOT assume printed pages start from 1, 2, 3 (Part II textbooks continue printed page numbers from Part I, e.g., 89, 105, 123).\n" +
+        "5) For EACH unit, return:\n" +
         "   - book_from_page and book_to_page: the EXACT printed book page numbers listed in the Table of Contents (if the TOC only prints start pages, set book_to_page = next unit's start - 1, or last printed page of the book).\n" +
         "   - from_page and to_page: corresponding 1-based PDF file page numbers (1.." + numPages + ").\n" +
-        "4) If you see a printed page number on any opening body page (e.g. PDF Page 6 has printed page 90), also return sample_pdf_page and sample_printed_page.",
+        "6) If you see a printed page number on any opening body page (e.g. PDF Page 6 has printed page 90), also return sample_pdf_page and sample_printed_page.",
       parts: [{
-        text: `File Name: ${file.name}\nPDF Metadata Title: ${metaTitle}\nTotal PDF Pages: ${numPages}\n${offsetNote}\nClass: ${ctx.classLevel}\nSubject: ${ctx.subject}\nMedium: ${ctx.medium}\nDetect Book Title and list ALL Units with exact book_from_page/book_to_page and from_page/to_page.`
+        text: `File Name: ${file.name}\nPDF Metadata Title: ${metaTitle}\nTotal PDF Pages: ${numPages}\n${offsetNote}\nFallback Teacher Context: Class ${ctx.classLevel}, ${ctx.subject}, ${ctx.medium}\nDetect Book Title, Class (1-12), Subject, Medium, and list ALL Units with exact book_from_page/book_to_page and from_page/to_page.`
       }, ...parts],
       responseSchema: TEXTBOOK_TOC_SCHEMA,
       onRetryStatus: (msg) => {
@@ -3427,6 +3634,15 @@ async function detectTitleAndUnitsFromPdf() {
     });
 
     if (res.detected_title && $("#tb-title")) $("#tb-title").value = res.detected_title;
+
+    // Auto-populate detected Class, Subject & Medium (never blindly lock to profile's Class 7)
+    const detectedCls = normalizeClassValue(res.detected_class, `${res.detected_title || ""} ${file.name} ${openingCombinedText.slice(0, 2500)}`);
+    if (detectedCls && $("#tb-class")) $("#tb-class").value = detectedCls;
+    if (res.detected_subject && $("#tb-subject")) $("#tb-subject").value = res.detected_subject.trim();
+    if (res.detected_medium && $("#tb-medium")) {
+      const med = ["English", "Malayalam", "Bilingual"].find((x) => x.toLowerCase() === res.detected_medium.trim().toLowerCase());
+      if (med) $("#tb-medium").value = med;
+    }
 
     let effectiveMapInfo = pageMapInfo;
     if (effectiveMapInfo && effectiveMapInfo.offset === null && res.sample_pdf_page && res.sample_printed_page) {
@@ -3479,7 +3695,7 @@ async function detectTitleAndUnitsFromPdf() {
     state.tbConfirmedUnits = [];
     $("#tb-step4-wrap")?.classList.remove("hidden");
     renderDetectedUnitsForStep4();
-    showToast(`Detected "${$("#tb-title")?.value}" with ${units.length} unit(s). Verify & Confirm!`);
+    showToast(`Detected "${$("#tb-title")?.value}" (Class ${$("#tb-class")?.value || "?"} • ${$("#tb-subject")?.value || ""}) with ${units.length} unit(s). Verify & Confirm!`);
   } catch (err) {
     errEl.textContent = err.message; errEl.classList.remove("hidden");
   } finally {
@@ -3612,6 +3828,9 @@ async function handleTextbookSubmit(e) {
   statusEl.classList.add("hidden"); errEl.classList.add("hidden");
   const ctx = getActiveContext(), sourceType = $("#tb-source-type").value;
   const title = $("#tb-title").value.trim(), extraNotes = $("#tb-notes").value.trim();
+  const classLevel = normalizeClassValue($("#tb-class")?.value, title) || ctx.classLevel;
+  const subject = ($("#tb-subject")?.value || "").trim() || ctx.subject;
+  const medium = $("#tb-medium")?.value || ctx.medium;
   const btn = $("#tb-submit-btn"); btn.disabled = true;
 
   try {
@@ -3665,7 +3884,7 @@ async function handleTextbookSubmit(e) {
         "2) summary & key_concepts.\n" +
         "3) ALL Concept / Course Outcomes (cos, e.g. 'CO1: ...') for that chapter.",
       parts: [{
-        text: `Title: ${title}\nClass: ${ctx.classLevel}\nSubject: ${ctx.subject}\nMedium: ${ctx.medium}\n` +
+        text: `Title: ${title}\nClass: ${classLevel}\nSubject: ${subject}\nMedium: ${medium}\n` +
           (selectedUnitSummary ? `Selected Units:\n${selectedUnitSummary}\n` : "") +
           (extraNotes ? `Instructions:\n${extraNotes}\n` : "") +
           "Extract each selected chapter's Introduction/Welcome Page and all Concept/Course Outcomes (COs) clearly."
@@ -3695,9 +3914,9 @@ async function handleTextbookSubmit(e) {
       id: state.tbExistingBookId || `book_${Date.now()}`,
       createdAt: existingDoc?.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-      classLevel: ctx.classLevel,
-      subject: ctx.subject,
-      medium: ctx.medium,
+      classLevel,
+      subject,
+      medium,
       title,
       sourceType: sourceType === "pdf" ? "PDF" : "Images",
       ...pdfMeta,
@@ -3731,6 +3950,8 @@ function resetTextbookExtractorForm() {
   state.tbMergeTargetId = null;
   if ($("#tb-pdf-file")) $("#tb-pdf-file").value = "";
   if ($("#tb-title")) $("#tb-title").value = "";
+  if ($("#tb-subject")) $("#tb-subject").value = "";
+  syncTbMetadataInputsFromContext();
   if ($("#tb-toc-pages-hint")) $("#tb-toc-pages-hint").value = "";
   $("#tb-upload-success")?.classList.add("hidden");
   $("#tb-resume-prompt")?.classList.add("hidden");
@@ -3738,17 +3959,86 @@ function resetTextbookExtractorForm() {
   $("#tb-step5-wrap")?.classList.add("hidden");
   $("#tb-detail-card")?.classList.add("hidden");
   $("#tb-add-unit-form")?.classList.add("hidden");
+  $("#tb-edit-meta-form")?.classList.add("hidden");
   if ($("#tb-confirm-units-btn")) $("#tb-confirm-units-btn").disabled = false;
   if ($("#tb-reextract-units-btn")) $("#tb-reextract-units-btn").disabled = false;
   if ($("#tb-submit-btn")) $("#tb-submit-btn").disabled = false;
   if ($("#tb-select-all-units-btn")) $("#tb-select-all-units-btn").disabled = false;
 }
 
+function renderUploadedTextbooksDirectory() {
+  const list = $("#tb-uploaded-list");
+  const badge = $("#tb-uploaded-count");
+  if (!list) return;
+
+  const q = ($("#tb-uploaded-search")?.value || "").trim().toLowerCase();
+  // Uploaded by ANY user for ALL users (no matchesConcerned restriction here)
+  const filtered = state.textbooks.filter((b) =>
+    !q || `${b.title} Class ${b.classLevel} ${b.subject} ${b.medium} ${b.authorName || ""}`.toLowerCase().includes(q)
+  );
+
+  if (badge) badge.textContent = String(filtered.length);
+  if (!filtered.length) {
+    list.innerHTML = `<p class="muted" style="margin:4px 0;font-size:0.82rem">No uploaded textbooks found.</p>`;
+    return;
+  }
+
+  list.innerHTML = "";
+  filtered.forEach((b) => {
+    const docId = b._docId || b.id;
+    const totalCos = (b.units || []).reduce((acc, u) => acc + (u.cos?.length || 0), 0);
+    const row = document.createElement("div");
+    row.className = "tb-uploaded-row";
+    row.innerHTML = `
+      <div style="flex:1;min-width:150px">
+        <div style="font-weight:600;font-size:0.85rem">${escapeHtml(b.title)}</div>
+        <div class="muted" style="font-size:0.76rem">
+          Class ${escapeHtml(b.classLevel)} • ${escapeHtml(b.subject)} • ${escapeHtml(b.medium)} • ${(b.units || []).length}U / ${totalCos} COs • By ${escapeHtml(b.authorName || "Teacher")}
+        </div>
+      </div>
+      <div class="action-bar">
+        <button type="button" class="btn btn-primary btn-sm tb-dir-sel-btn" title="Select this Textbook">Select</button>
+        <button type="button" class="icon-btn sm tb-dir-prev-btn" title="Preview">👁️</button>
+        ${state.isAdmin ? `<button type="button" class="icon-btn sm tb-dir-del-btn" style="color:var(--danger)" title="Admin Delete">🗑️</button>` : ""}
+      </div>`;
+
+    row.querySelector(".tb-dir-sel-btn").addEventListener("click", () => {
+      if ($("#tb-title")) $("#tb-title").value = b.title || "";
+      if ($("#tb-class") && b.classLevel) $("#tb-class").value = String(b.classLevel);
+      if ($("#tb-subject") && b.subject) $("#tb-subject").value = b.subject;
+      if ($("#tb-medium") && b.medium) $("#tb-medium").value = b.medium;
+      renderSelectedTextbook(b, false);
+      $("#tb-detail-card")?.scrollIntoView({ behavior: "smooth" });
+      showToast(`Selected "${b.title}" (Class ${b.classLevel} • ${b.subject}).`);
+    });
+
+    row.querySelector(".tb-dir-prev-btn").addEventListener("click", () => {
+      openPublicPreview({
+        kind: "textbook",
+        kindLabel: "Textbook",
+        title: b.title,
+        unitLabel: (b.units || []).map((u) => `U${u.unit_number}: ${u.unit_title}`).slice(0, 3).join(", "),
+        meta: { classLevel: b.classLevel, medium: b.medium, subject: b.subject },
+        authorName: b.authorName || "Teacher",
+        authorSchool: b.authorSchool || "",
+        raw: b
+      });
+    });
+
+    row.querySelector(".tb-dir-del-btn")?.addEventListener("click", () => adminDeleteSharedItem("textbooks", docId));
+    list.appendChild(row);
+  });
+}
+
 function renderSelectedTextbook(book, isEditableDraft = false) {
   state.selectedTextbook = book;
   $("#tb-detail-card")?.classList.remove("hidden");
+  $("#tb-edit-meta-form")?.classList.add("hidden");
   if ($("#tb-detail-title")) $("#tb-detail-title").textContent = `${book.title} (Class ${book.classLevel} • ${book.subject})`;
   if ($("#tb-detail-meta")) $("#tb-detail-meta").textContent = `${book.medium} • By ${book.authorName} • ${book.units.length} Unit(s)${book.isDraft ? " • Draft (Verify to Save/Share)" : ""}`;
+
+  const canEditBookMeta = Boolean(book.isDraft || state.isAdmin || book.authorId === state.user?.uid);
+  $("#tb-edit-meta-btn")?.classList.toggle("hidden", !canEditBookMeta);
 
   const verifyCb = $("#tb-verify-checkbox");
   if (verifyCb) {
@@ -4037,10 +4327,15 @@ const ACTIVITY_SCHEMA = {
 async function handleActivitySubmit(e) {
   e.preventDefault();
   const errBox = $("#act-error"); errBox.classList.add("hidden");
-  const ctx = getActiveContext();
+  const baseCtx = getActiveContext();
   const type = $("#act-type").value;
   const bookId = $("#act-book-select")?.value || "";
   const { book, unitLabel, selectedCos } = getPickedUnitsAndCos("act", bookId);
+  const ctx = {
+    classLevel: book?.classLevel || baseCtx.classLevel,
+    subject: book?.subject || baseCtx.subject,
+    medium: book?.medium || baseCtx.medium
+  };
   const topic = $("#act-topic").value.trim() || unitLabel || selectedCos[0] || "";
   const instructions = $("#act-instructions").value.trim();
 
@@ -4237,10 +4532,15 @@ const EXAM_PAPER_SCHEMA = {
 async function handleExamSubmit(e) {
   e.preventDefault();
   const errBox = $("#exam-error"); errBox.classList.add("hidden");
-  const ctx = getActiveContext();
+  const baseCtx = getActiveContext();
   const mode = $("#exam-mode").value;
   const bookId = $("#exam-book-select")?.value || "";
   const { book, unitLabel, selectedCos } = getPickedUnitsAndCos("exam", bookId);
+  const ctx = {
+    classLevel: book?.classLevel || baseCtx.classLevel,
+    subject: book?.subject || baseCtx.subject,
+    medium: book?.medium || baseCtx.medium
+  };
   const topic = $("#exam-topic").value.trim() || unitLabel || selectedCos[0] || "";
   const notes = $("#exam-notes").value.trim();
 
@@ -4563,9 +4863,9 @@ function switchTab(tab) {
   if (tab !== "exam") stopQuizRunnerTimer($("#exam-output-container"));
   $$(".nav-item, .mob-nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
   $$(".tab-view").forEach((v) => v.classList.toggle("active", v.id === `view-${tab}`));
-  if (tab === "saved") loadSavedItems();
+  if (tab === "library") { loadSavedItems(); renderLibrarySharedSection(); }
   if (tab === "lesson") refreshGlobalCoLocks();
-  if (tab === "textbooks") renderCoCoverageDashboard();
+  if (tab === "textbooks") { renderUploadedTextbooksDirectory(); renderCoCoverageDashboard(); }
   if ((tab === "users" || tab === "approval") && state.isAdmin) loadAdminCollections();
 }
 
@@ -4684,6 +4984,16 @@ function init() {
   $("#tb-source-type")?.addEventListener("change", syncTbUploadUI);
   syncTbUploadUI();
 
+  $("#tb-uploaded-search")?.addEventListener("input", renderUploadedTextbooksDirectory);
+  $("#tb-goto-coverage-btn")?.addEventListener("click", () => {
+    if ($("#co-coverage-details")) $("#co-coverage-details").open = true;
+    $("#co-coverage-details")?.scrollIntoView({ behavior: "smooth" });
+  });
+  $("#tb-goto-shared-btn")?.addEventListener("click", () => {
+    if ($("#tb-shared-details")) $("#tb-shared-details").open = true;
+    $("#tb-shared-details")?.scrollIntoView({ behavior: "smooth" });
+  });
+
   $("#tb-pdf-file")?.addEventListener("change", (e) => {
     const file = e.target.files?.[0];
     if (file) handlePdfFileSelected(file);
@@ -4777,6 +5087,68 @@ function init() {
     if ($("#tb-publish-btn")) $("#tb-publish-btn").disabled = !ok;
   });
 
+  $("#tb-edit-meta-btn")?.addEventListener("click", () => {
+    const b = state.selectedTextbook;
+    if (!b) return;
+    const form = $("#tb-edit-meta-form");
+    if (!form) return;
+    form.classList.toggle("hidden");
+    if (!form.classList.contains("hidden")) {
+      if ($("#tb-edit-title-inp")) $("#tb-edit-title-inp").value = b.title || "";
+      if ($("#tb-edit-class-inp")) $("#tb-edit-class-inp").value = normalizeClassValue(b.classLevel, b.title) || "7";
+      if ($("#tb-edit-subject-inp")) $("#tb-edit-subject-inp").value = b.subject || "";
+      if ($("#tb-edit-medium-inp")) $("#tb-edit-medium-inp").value = b.medium || "English";
+    }
+  });
+
+  $("#tb-cancel-meta-btn")?.addEventListener("click", () => {
+    $("#tb-edit-meta-form")?.classList.add("hidden");
+  });
+
+  $("#tb-save-meta-btn")?.addEventListener("click", async () => {
+    const b = state.selectedTextbook;
+    if (!b) return;
+    const nextTitle = ($("#tb-edit-title-inp")?.value || "").trim() || b.title;
+    const nextClass = $("#tb-edit-class-inp")?.value || b.classLevel;
+    const nextSubject = ($("#tb-edit-subject-inp")?.value || "").trim() || b.subject;
+    const nextMedium = $("#tb-edit-medium-inp")?.value || b.medium;
+
+    b.title = nextTitle;
+    b.classLevel = nextClass;
+    b.subject = nextSubject;
+    b.medium = nextMedium;
+    b.updatedAt = new Date().toISOString();
+
+    if ($("#tb-title") && b.isDraft) $("#tb-title").value = nextTitle;
+    if ($("#tb-class") && b.isDraft) $("#tb-class").value = nextClass;
+    if ($("#tb-subject") && b.isDraft) $("#tb-subject").value = nextSubject;
+    if ($("#tb-medium") && b.isDraft) $("#tb-medium").value = nextMedium;
+
+    $("#tb-edit-meta-form")?.classList.add("hidden");
+
+    if (!b.isDraft && b.isPublic && state.isAdmin && db) {
+      try {
+        const docId = b._docId || b.id;
+        await setDoc(doc(db, "textbooks", docId), {
+          title: nextTitle,
+          classLevel: nextClass,
+          subject: nextSubject,
+          medium: nextMedium,
+          updatedAt: b.updatedAt
+        }, { merge: true });
+        await loadAllSharedCollections({ refreshStatsAndShowcase: true });
+        renderSelectedTextbook(b, false);
+        showToast("Shared textbook info updated in cloud!");
+        return;
+      } catch (err) {
+        showToast(`Cloud update failed: ${err.message}`);
+      }
+    }
+
+    renderSelectedTextbook(b, Boolean(b.isDraft));
+    showToast("Book info updated!");
+  });
+
   $("#tb-add-unit-btn")?.addEventListener("click", () => {
     if (!state.selectedTextbook) return;
     const form = $("#tb-add-unit-form");
@@ -4856,7 +5228,7 @@ function init() {
           await setDoc(targetRef, mergedBook, { merge: true });
           await loadAllSharedCollections({ refreshStatsAndShowcase: true });
           resetTextbookExtractorForm();
-          $("#tb-shared-card")?.scrollIntoView({ behavior: "smooth" });
+          $("#tb-coverage-shared-group")?.scrollIntoView({ behavior: "smooth" });
           showToast(`Merged ${incomingUnits.length} unit(s) into "${existingBook.title}"!`);
           return;
         }
@@ -4872,7 +5244,7 @@ function init() {
       if (status === "published") {
         state.selectedTextbook = { ...toPublish, isPublic: true };
         resetTextbookExtractorForm();
-        $("#tb-shared-card")?.scrollIntoView({ behavior: "smooth" });
+        $("#tb-coverage-shared-group")?.scrollIntoView({ behavior: "smooth" });
       } else if (status === "pending") {
         state.selectedTextbook = toPublish;
         if ($("#tb-detail-meta")) {
@@ -4952,8 +5324,12 @@ function init() {
   });
   $("#shared-exam-search")?.addEventListener("input", renderSharedExams);
   $("#shared-exam-mode")?.addEventListener("change", renderSharedExams);
+
   $("#saved-search")?.addEventListener("input", renderSavedList);
   $("#saved-filter")?.addEventListener("change", renderSavedList);
+  $("#library-shared-search")?.addEventListener("input", renderLibrarySharedSection);
+  $("#library-shared-filter")?.addEventListener("change", renderLibrarySharedSection);
+
   $("#approval-search")?.addEventListener("input", renderApprovalList);
   $("#users-search")?.addEventListener("input", renderUsersList);
   $("#users-filter")?.addEventListener("change", renderUsersList);
