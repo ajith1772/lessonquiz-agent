@@ -11,13 +11,12 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232e7d32'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='800' font-size='36'%3EE%3C/text%3E%3C/svg%3E" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
-  <link rel="stylesheet" href="styles.css?v=34" />
+  <link rel="stylesheet" href="styles.css?v=35" />
 </head>
 <body>
   <!-- ==================== LANDING HOME PAGE ==================== -->
   <section id="landing-view" class="landing-view">
     <div class="landing-container">
-      <!-- Single-Line Top Bar -->
       <header class="home-topbar">
         <div class="home-brand">
           <div class="brand-logo lg">E</div>
@@ -49,13 +48,11 @@
 
       <div class="landing-spacer" aria-hidden="true"></div>
 
-      <!-- Centered Student & Teacher Tabs (No Hover Coloring) -->
       <nav class="role-tabs-bar centered" aria-label="Portal Audience">
         <button type="button" class="role-tab-btn" data-role="students">Student</button>
         <button type="button" class="role-tab-btn active" data-role="teachers">Teacher</button>
       </nav>
 
-      <!-- Uses of Portal -->
       <section class="plain-uses-section" aria-label="Uses of Portal">
         <div id="students-quotes-block" class="audience-quotes-block hidden">
           <h2 class="audience-heading">For Students</h2>
@@ -88,13 +85,12 @@
               “Ready-to-Use Classroom Facilities: Export quizzes straight to Google Sheets (CSV/TSV), print clean A4 Unit Plans &amp; Question Papers, and share lessons to WhatsApp in one tap.”
             </blockquote>
             <blockquote class="plain-quote">
-              “Shared Educator Library &amp; Bookmarks: Publish your lessons, activities, and exams with full Author credit for fellow teachers, and keep personal bookmarks in your Saved tab offline.”
+              “Shared Educator Library &amp; Bookmarks: Publish your lessons, activities, and exams with full Author credit for fellow teachers, and keep personal bookmarks in your Library offline.”
             </blockquote>
           </div>
         </div>
       </section>
 
-      <!-- Center-Aligned Black & White Metrics Container -->
       <section class="bw-stats-container" aria-label="Portal Statistics">
         <div class="bw-stats-header">
           <span class="bw-kicker">EDuAI LIVE PORTAL METRICS</span>
@@ -109,7 +105,6 @@
         </div>
       </section>
 
-      <!-- Categorized Portal Showcase -->
       <section class="home-showcase" aria-label="Shared Resources">
         <div class="showcase-header">
           <div>
@@ -317,9 +312,9 @@
       </div>
 
       <nav class="sidebar-nav">
-        <button type="button" class="nav-item active" data-tab="saved">
-          <svg viewBox="0 0 24 24" class="nav-svg"><path d="M17 3H7c-1.1 0-2 .9-2 2v16l7-3 7 3V5c0-1.1-.9-2-2-2z"/></svg>
-          <span>Saved <span class="badge-count" id="saved-badge-desk">0</span></span>
+        <button type="button" class="nav-item active" data-tab="library">
+          <svg viewBox="0 0 24 24" class="nav-svg"><path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-1 9h-4v4h-2v-4H9V9h4V5h2v4h4v2z"/></svg>
+          <span>Library <span class="badge-count" id="saved-badge-desk">0</span></span>
         </button>
         <button type="button" class="nav-item" data-tab="textbooks">
           <svg viewBox="0 0 24 24" class="nav-svg"><path d="M18 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 4h5v8l-2.5-1.5L6 12V4z"/></svg>
@@ -471,7 +466,7 @@
                 <div class="toolbar-top">
                   <div>
                     <h3 id="mp-unit-heading">Unit Micro Plans</h3>
-                    <p class="muted" id="mp-unit-sub">Edit in-place, attach per-step media, or combine all COs into a Unit Plan.</p>
+                    <p class="muted" id="mp-unit-sub">Created collapsed — click any Micro Plan to expand, edit in-place, attach media, or combine all COs into a Unit Plan.</p>
                   </div>
                   <span id="mp-unit-progress-badge" class="green-badge">0 Micro Plans</span>
                 </div>
@@ -501,14 +496,39 @@
                   <button type="button" id="unit-plan-publish-btn" class="btn btn-tangerine btn-sm">🌐 Share Unit Plan</button>
                 </div>
               </div>
-              <article id="unit-plan-body" class="card lesson-document"></article>
+              <details id="unit-plan-details" class="collapsible-card">
+                <summary>
+                  <div class="collapse-summary-left">
+                    <span class="collapse-chevron">▸</span>
+                    <div>
+                      <strong id="unit-plan-collapse-title">Combined Unit Plan</strong>
+                      <div class="muted" id="unit-plan-collapse-sub">Click to expand all Micro Plans in this Unit Plan</div>
+                    </div>
+                  </div>
+                  <span class="green-badge" id="unit-plan-collapse-badge">Unit Plan</span>
+                </summary>
+                <div class="collapsible-body">
+                  <article id="unit-plan-body" class="lesson-document"></article>
+                </div>
+              </details>
             </section>
 
-            <div class="card no-print">
-              <div class="section-header"><div><h3>Shared Micro &amp; Unit Plans</h3><p class="muted">Matching your Class &amp; Subject</p></div></div>
-              <input id="shared-lessons-search" type="search" placeholder="Search topic, unit, author..." class="mb-sm" />
-              <div id="shared-lessons-list" class="library-list"></div>
-            </div>
+            <details id="shared-lessons-details" class="collapsible-card no-print">
+              <summary>
+                <div class="collapse-summary-left">
+                  <span class="collapse-chevron">▸</span>
+                  <div>
+                    <strong>Shared Micro &amp; Unit Plans</strong>
+                    <div class="muted">Matching your Class &amp; Subject</div>
+                  </div>
+                </div>
+                <span id="shared-lessons-count-badge" class="green-badge">0</span>
+              </summary>
+              <div class="collapsible-body">
+                <input id="shared-lessons-search" type="search" placeholder="Search topic, unit, author..." class="mb-sm" />
+                <div id="shared-lessons-list" class="library-list"></div>
+              </div>
+            </details>
           </div>
         </div>
       </section>
@@ -632,7 +652,7 @@
             <div class="section-header">
               <div>
                 <h2>📚 Textbooks &amp; CO Extractor</h2>
-                <p class="muted">Upload PDF once — duplicates already saved or shared are blocked.</p>
+                <p class="muted">Upload a new PDF, select from already-uploaded textbooks, or jump to CO Coverage &amp; Shared Textbooks.</p>
               </div>
             </div>
 
@@ -647,6 +667,9 @@
 
               <div id="tb-pdf-file-wrap" class="field mt-sm">
                 <label for="tb-pdf-file">2. Select PDF File</label>
+                <p class="muted" style="margin:0 0 6px;font-size:0.82rem">
+                  <strong>Upload a New Textbook PDF</strong> below, <strong>Select from Uploaded Textbook PDFs</strong> (shared by any user for all users), or continue with <strong>📊 Syllabus &amp; CO Coverage</strong> / <strong>Shared Textbooks</strong>.
+                </p>
                 <input id="tb-pdf-file" type="file" accept="application/pdf" />
                 <div id="tb-upload-success" class="info-banner hidden mt-sm"></div>
                 <div id="tb-resume-prompt" class="card mt-sm hidden" style="border:1px solid var(--green);background:var(--green-soft);padding:12px;">
@@ -657,6 +680,21 @@
                     <button type="button" id="tb-resume-fresh-btn" class="btn btn-outline btn-sm">Re-Extract from Beginning</button>
                   </div>
                 </div>
+
+                <!-- Uploaded Textbook PDFs Directory (All Users) -->
+                <div id="tb-uploaded-box" class="tb-uploaded-box">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                    <strong style="font-size:0.86rem">📂 Select from Uploaded Textbook PDFs</strong>
+                    <span id="tb-uploaded-count" class="green-badge">0</span>
+                  </div>
+                  <input id="tb-uploaded-search" type="search" class="mt-sm" placeholder="Search uploaded textbooks (title, class, subject, author)..." style="min-height:36px" />
+                  <div id="tb-uploaded-list" class="tb-uploaded-list"></div>
+                </div>
+
+                <div class="action-bar mt-sm">
+                  <button type="button" id="tb-goto-coverage-btn" class="btn btn-outline btn-sm" style="flex:1">📊 Continue with Syllabus &amp; CO Coverage</button>
+                  <button type="button" id="tb-goto-shared-btn" class="btn btn-outline btn-sm" style="flex:1">📚 Continue with Shared Textbooks</button>
+                </div>
               </div>
 
               <div id="tb-images-group" class="field mt-sm hidden">
@@ -665,8 +703,40 @@
               </div>
 
               <div class="field mt-sm">
-                <label for="tb-title">3. Book Title</label>
+                <label for="tb-title">3. Book Title, Class &amp; Subject</label>
                 <input id="tb-title" type="text" placeholder="Auto-detected from PDF — editable" required />
+              </div>
+
+              <div class="form-grid-3 mt-sm">
+                <div class="field">
+                  <label for="tb-class">Class / Standard</label>
+                  <select id="tb-class" required>
+                    <option value="1">Class 1 (Std I)</option>
+                    <option value="2">Class 2 (Std II)</option>
+                    <option value="3">Class 3 (Std III)</option>
+                    <option value="4">Class 4 (Std IV)</option>
+                    <option value="5">Class 5 (Std V)</option>
+                    <option value="6">Class 6 (Std VI)</option>
+                    <option value="7">Class 7 (Std VII)</option>
+                    <option value="8">Class 8 (Std VIII)</option>
+                    <option value="9">Class 9 (Std IX)</option>
+                    <option value="10">Class 10 (Std X)</option>
+                    <option value="11">Class 11 (Std XI)</option>
+                    <option value="12">Class 12 (Std XII)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="tb-subject">Subject</label>
+                  <input id="tb-subject" type="text" list="subject-suggestions" placeholder="Auto-detected Subject" required />
+                </div>
+                <div class="field">
+                  <label for="tb-medium">Medium</label>
+                  <select id="tb-medium" required>
+                    <option value="English">English</option>
+                    <option value="Malayalam">Malayalam</option>
+                    <option value="Bilingual">Bilingual</option>
+                  </select>
+                </div>
               </div>
 
               <!-- Please Wait Loader for Steps 4 & 5 -->
@@ -674,11 +744,11 @@
                 <span class="spinner-dot" aria-hidden="true">⏳</span>
                 <div>
                   <strong>Please Wait...</strong>
-                  <p class="muted" id="tb-please-wait-text" style="margin:2px 0 0">Reading PDF and detecting Book Title, Units &amp; PDF Page Numbers...</p>
+                  <p class="muted" id="tb-please-wait-text" style="margin:2px 0 0">Reading PDF and detecting Book Title, Class, Subject, Units &amp; PDF Page Numbers...</p>
                 </div>
               </div>
 
-              <!-- Step 4: Verify Units & PDF From/To Page Numbers (NO Checkboxes Before Confirmation) -->
+              <!-- Step 4: Verify Units & PDF From/To Page Numbers -->
               <div id="tb-step4-wrap" class="tb-verify-box hidden mt-md">
                 <div class="section-header" style="margin-bottom:8px">
                   <div>
@@ -740,10 +810,38 @@
                   <p id="tb-detail-meta" class="muted"></p>
                 </div>
                 <div class="action-bar no-print">
+                  <button type="button" id="tb-edit-meta-btn" class="btn btn-outline btn-sm">✏️ Edit Info</button>
                   <button type="button" id="tb-use-lesson-btn" class="btn btn-primary btn-sm">🗓️ Micro Plan</button>
                   <button type="button" id="tb-use-activity-btn" class="btn btn-tangerine btn-sm">🎮 Activity</button>
                   <button type="button" id="tb-use-exam-btn" class="btn btn-outline btn-sm">📝 Exam</button>
                   <button type="button" id="tb-download-btn" class="btn btn-outline btn-sm">⬇️ Download</button>
+                </div>
+              </div>
+
+              <div id="tb-edit-meta-form" class="unit-card hidden mb-sm no-print">
+                <strong style="font-size:0.86rem;color:var(--green)">Edit Book Title / Class / Subject / Medium</strong>
+                <div class="field mt-sm">
+                  <input type="text" id="tb-edit-title-inp" class="inline-edit-input" placeholder="Book Title" />
+                </div>
+                <div class="form-grid-3 mt-sm">
+                  <select id="tb-edit-class-inp" class="inline-edit-input">
+                    <option value="1">Class 1</option><option value="2">Class 2</option>
+                    <option value="3">Class 3</option><option value="4">Class 4</option>
+                    <option value="5">Class 5</option><option value="6">Class 6</option>
+                    <option value="7">Class 7</option><option value="8">Class 8</option>
+                    <option value="9">Class 9</option><option value="10">Class 10</option>
+                    <option value="11">Class 11</option><option value="12">Class 12</option>
+                  </select>
+                  <input type="text" id="tb-edit-subject-inp" list="subject-suggestions" class="inline-edit-input" placeholder="Subject" />
+                  <select id="tb-edit-medium-inp" class="inline-edit-input">
+                    <option value="English">English</option>
+                    <option value="Malayalam">Malayalam</option>
+                    <option value="Bilingual">Bilingual</option>
+                  </select>
+                </div>
+                <div class="action-bar mt-sm">
+                  <button type="button" id="tb-save-meta-btn" class="btn btn-primary btn-sm">💾 Apply Book Info</button>
+                  <button type="button" id="tb-cancel-meta-btn" class="btn btn-outline btn-sm">Cancel</button>
                 </div>
               </div>
 
@@ -773,38 +871,96 @@
               </div>
             </div>
 
-            <div id="co-coverage-card" class="card no-print">
+            <!-- Grouped: Syllabus & CO Coverage + Shared Textbooks -->
+            <div id="tb-coverage-shared-group" class="card no-print">
               <div class="section-header">
                 <div>
-                  <h3>📊 Syllabus &amp; CO Coverage</h3>
-                  <p class="muted">Live progress across your Class &amp; Subject textbooks.</p>
+                  <h3>📚 Syllabus Coverage &amp; Shared Textbooks</h3>
+                  <p class="muted">Track CO progress and manage shared textbooks matching your Classes &amp; Subjects.</p>
                 </div>
-                <span id="co-coverage-summary-badge" class="green-badge">0% Covered</span>
               </div>
-              <div id="co-coverage-list" class="coverage-list"></div>
-            </div>
 
-            <div id="tb-shared-card" class="card no-print">
-              <div class="section-header"><div><h3>Shared Textbooks</h3></div><span id="tb-count-badge" class="green-badge">0</span></div>
-              <input id="tb-search" type="search" placeholder="Search textbook, author..." class="mb-sm" />
-              <div id="tb-list" class="library-list"></div>
+              <div style="display:grid;gap:12px">
+                <details id="co-coverage-details" class="tb-group-subblock" open>
+                  <summary>
+                    <div class="collapse-summary-left">
+                      <span class="collapse-chevron">▸</span>
+                      <div>
+                        <span>📊 Syllabus &amp; CO Coverage</span>
+                        <div class="muted" style="font-weight:400">Live progress across your Class &amp; Subject textbooks.</div>
+                      </div>
+                    </div>
+                    <span id="co-coverage-summary-badge" class="green-badge">0% Covered</span>
+                  </summary>
+                  <div class="tb-group-subbody">
+                    <div id="co-coverage-list" class="coverage-list"></div>
+                  </div>
+                </details>
+
+                <details id="tb-shared-details" class="tb-group-subblock" open>
+                  <summary>
+                    <div class="collapse-summary-left">
+                      <span class="collapse-chevron">▸</span>
+                      <div>
+                        <span>📚 Shared Textbooks</span>
+                        <div class="muted" style="font-weight:400">Matching your Classes &amp; Subjects.</div>
+                      </div>
+                    </div>
+                    <span id="tb-count-badge" class="green-badge">0</span>
+                  </summary>
+                  <div class="tb-group-subbody">
+                    <input id="tb-search" type="search" placeholder="Search textbook, author..." class="mb-sm" />
+                    <div id="tb-list" class="library-list"></div>
+                  </div>
+                </details>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- ==================== TAB 5: SAVED ==================== -->
-      <section id="view-saved" class="tab-view active">
+      <!-- ==================== TAB 5: LIBRARY (SAVED + CONCERNED SHARED) ==================== -->
+      <section id="view-library" class="tab-view active">
         <div class="card">
           <div class="section-header">
-            <div><h2>🔖 Saved Library</h2><p class="muted">Your personal saved textbooks, micro/unit plans, activities &amp; quizzes.</p></div>
+            <div>
+              <h2>🔖 Saved</h2>
+              <p class="muted">Your personal saved textbooks, micro/unit plans, activities &amp; quizzes.</p>
+            </div>
             <span id="saved-count-badge" class="tangerine-badge">0 saved</span>
           </div>
           <div class="library-controls">
             <input id="saved-search" type="search" placeholder="Search your saved items..." />
-            <select id="saved-filter"><option value="all">All Saved</option><option value="lesson">Micro &amp; Unit Plans</option><option value="activity">Activities</option><option value="exam">Exams &amp; Quizzes</option><option value="textbook">Textbooks</option></select>
+            <select id="saved-filter">
+              <option value="all">All Saved</option>
+              <option value="lesson">Micro &amp; Unit Plans</option>
+              <option value="activity">Activities</option>
+              <option value="exam">Exams &amp; Quizzes</option>
+              <option value="textbook">Textbooks</option>
+            </select>
           </div>
           <div id="saved-list" class="library-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="section-header">
+            <div>
+              <h2>🌐 Shared (Your Classes &amp; Subjects)</h2>
+              <p class="muted">Grouped by your concerned Class, Medium &amp; Subject — click any group to expand.</p>
+            </div>
+            <span id="library-shared-count-badge" class="green-badge">0 shared</span>
+          </div>
+          <div class="library-controls">
+            <input id="library-shared-search" type="search" placeholder="Search shared title, unit, author..." />
+            <select id="library-shared-filter">
+              <option value="all">All Shared</option>
+              <option value="textbook">Textbooks</option>
+              <option value="lesson">Micro &amp; Unit Plans</option>
+              <option value="activity">Activities &amp; Labs</option>
+              <option value="exam">Exams &amp; Quizzes</option>
+            </select>
+          </div>
+          <div id="library-shared-groups" class="library-list"></div>
         </div>
       </section>
 
@@ -848,7 +1004,7 @@
 
     <!-- Mobile Bottom Icon Nav -->
     <nav class="mobile-bottom-nav no-print" aria-label="Mobile Navigation">
-      <button type="button" class="mob-nav-btn active" data-tab="saved"><svg viewBox="0 0 24 24" class="nav-svg"><path d="M17 3H7c-1.1 0-2 .9-2 2v16l7-3 7 3V5c0-1.1-.9-2-2-2z"/></svg><span>Saved</span></button>
+      <button type="button" class="mob-nav-btn active" data-tab="library"><svg viewBox="0 0 24 24" class="nav-svg"><path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-1 9h-4v4h-2v-4H9V9h4V5h2v4h4v2z"/></svg><span>Library</span></button>
       <button type="button" class="mob-nav-btn" data-tab="textbooks"><svg viewBox="0 0 24 24" class="nav-svg"><path d="M18 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 4h5v8l-2.5-1.5L6 12V4z"/></svg><span>Books</span></button>
       <button type="button" class="mob-nav-btn" data-tab="lesson"><svg viewBox="0 0 24 24" class="nav-svg"><path d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V9h14v11z"/></svg><span>MicroPlan</span></button>
       <button type="button" class="mob-nav-btn" data-tab="activity"><svg viewBox="0 0 24 24" class="nav-svg"><path d="M21 6H3c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-10 7H8v3H6v-3H3v-2h3V8h2v3h3v2zm4.5 2c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm4-3c-.83 0-1.5-.67-1.5-1.5S18.67 9 19.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg><span>Activity</span></button>
@@ -872,6 +1028,7 @@
     <option value="SCERT Kerala Basic Science Part 1"></option>
     <option value="SCERT Kerala Basic Science Part 2"></option>
     <option value="SCERT Kerala Social Science Part 1"></option>
+    <option value="SCERT Kerala Social Science Part 2"></option>
     <option value="SCERT Kerala Mathematics Part 1"></option>
     <option value="SCERT Kerala English Reader"></option>
     <option value="SCERT Kerala Malayalam Adisthana Padavali"></option>
@@ -902,6 +1059,6 @@
   <!-- Toast Notifications -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=34"></script>
+  <script type="module" src="app.js?v=35"></script>
 </body>
 </html>
