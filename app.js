@@ -3284,8 +3284,8 @@ function serializePageMapInfo(info) {
   if (!info) return null;
   return {
     offset: info.offset ?? null,
-    printedToPdf: Array.from(info.printedToPdf?.entries?.() || []),
-    pdfToPrinted: Array.from(info.pdfToPrinted?.entries?.() || []),
+    printedToPdf: Array.from(info.printedToPdf?.entries?.() || []).map(([k, v]) => ({ k: Number(k), v: Number(v) })),
+    pdfToPrinted: Array.from(info.pdfToPrinted?.entries?.() || []).map(([k, v]) => ({ k: Number(k), v: Number(v) })),
     minPrinted: info.minPrinted ?? null,
     maxPrinted: info.maxPrinted ?? null,
     numPages: info.numPages || 0
@@ -3294,10 +3294,18 @@ function serializePageMapInfo(info) {
 
 function deserializePageMapInfo(raw) {
   if (!raw) return { offset: null, printedToPdf: new Map(), pdfToPrinted: new Map(), minPrinted: null, maxPrinted: null, numPages: 0 };
+  const toMap = (arr) => {
+    const m = new Map();
+    (arr || []).forEach((item) => {
+      if (Array.isArray(item)) m.set(Number(item[0]), Number(item[1]));
+      else if (item && item.k !== undefined) m.set(Number(item.k), Number(item.v));
+    });
+    return m;
+  };
   return {
     offset: raw.offset ?? null,
-    printedToPdf: new Map(raw.printedToPdf || []),
-    pdfToPrinted: new Map(raw.pdfToPrinted || []),
+    printedToPdf: toMap(raw.printedToPdf),
+    pdfToPrinted: toMap(raw.pdfToPrinted),
     minPrinted: raw.minPrinted ?? null,
     maxPrinted: raw.maxPrinted ?? null,
     numPages: raw.numPages || 0
