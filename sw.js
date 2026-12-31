@@ -1,9 +1,9 @@
-const CACHE_NAME = "eduai-shell-v35";
+const CACHE_NAME = "eduai-shell-v36";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./styles.css?v=35",
-  "./app.js?v=35",
+  "./styles.css?v=36",
+  "./app.js?v=36",
   "./firebase-config.js",
   "./manifest.json",
   "./icon-192.png",
