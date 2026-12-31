@@ -9,10 +9,9 @@
   <title>EDuAI — AI Classroom Portal for Teachers and Students</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232e7d32'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='800' font-size='36'%3EE%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="styles.css?v=32" />
-  <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="stylesheet" href="styles.css?v=34" />
 </head>
 <body>
   <!-- ==================== LANDING HOME PAGE ==================== -->
@@ -629,7 +628,7 @@
       <!-- ==================== TAB 4: TEXTBOOKS & COs (LEVEL 6) ==================== -->
       <section id="view-textbooks" class="tab-view">
         <div class="desktop-split">
-          <div class="card">
+          <div class="card no-print">
             <div class="section-header">
               <div>
                 <h2>📚 Textbooks &amp; CO Extractor</h2>
@@ -729,12 +728,6 @@
               <div id="tb-status" class="info-banner hidden mt-sm"></div>
               <div id="tb-error" class="error-banner hidden mt-sm" role="alert"></div>
               <button type="submit" id="tb-submit-btn" class="btn btn-primary mt-md" style="width:100%">Extract Chapter Intro &amp; COs</button>
-                </div>
-              </div>
-
-              <div id="tb-status" class="info-banner hidden mt-sm"></div>
-              <div id="tb-error" class="error-banner hidden mt-sm" role="alert"></div>
-              <button type="submit" id="tb-submit-btn" class="btn btn-primary mt-md" style="width:100%">Extract Chapter Intro, LOs &amp; COs</button>
             </form>
           </div>
 
@@ -746,7 +739,7 @@
                   <h3 id="tb-detail-title"></h3>
                   <p id="tb-detail-meta" class="muted"></p>
                 </div>
-                <div class="action-bar">
+                <div class="action-bar no-print">
                   <button type="button" id="tb-use-lesson-btn" class="btn btn-primary btn-sm">🗓️ Micro Plan</button>
                   <button type="button" id="tb-use-activity-btn" class="btn btn-tangerine btn-sm">🎮 Activity</button>
                   <button type="button" id="tb-use-exam-btn" class="btn btn-outline btn-sm">📝 Exam</button>
@@ -754,7 +747,7 @@
                 </div>
               </div>
 
-              <div class="verify-gate-bar mb-sm">
+              <div class="verify-gate-bar mb-sm no-print">
                 <label class="terms-agree-label" style="flex:1">
                   <input type="checkbox" id="tb-verify-checkbox" />
                   <span><strong>I have verified</strong> each Chapter Intro, Unit &amp; COs below</span>
@@ -766,8 +759,8 @@
               </div>
 
               <div id="tb-units-preview" class="units-preview-list"></div>
-              <button type="button" id="tb-add-unit-btn" class="btn btn-outline btn-sm mt-sm">+ Add Unit Manually</button>
-              <div id="tb-add-unit-form" class="unit-card hidden mt-sm">
+              <button type="button" id="tb-add-unit-btn" class="btn btn-outline btn-sm mt-sm no-print">+ Add Unit Manually</button>
+              <div id="tb-add-unit-form" class="unit-card hidden mt-sm no-print">
                 <strong style="font-size:0.86rem;color:var(--green)">Add Unit Manually</strong>
                 <div class="form-grid-2 mt-sm">
                   <input type="text" id="tb-new-unit-num" class="inline-edit-input" placeholder="Unit No (e.g., 4)" />
@@ -778,12 +771,6 @@
                   <button type="button" id="tb-cancel-new-unit-btn" class="btn btn-outline btn-sm">Cancel</button>
                 </div>
               </div>
-                  <button type="button" id="tb-publish-btn" class="btn btn-tangerine btn-sm" disabled>🌐 Share to All</button>
-                </div>
-              </div>
-
-              <div id="tb-units-preview" class="units-preview-list"></div>
-              <button type="button" id="tb-add-unit-btn" class="btn btn-outline btn-sm mt-sm">+ Add Unit Manually</button>
             </div>
 
             <div id="co-coverage-card" class="card no-print">
@@ -797,7 +784,7 @@
               <div id="co-coverage-list" class="coverage-list"></div>
             </div>
 
-            <div id="tb-shared-card" class="card">
+            <div id="tb-shared-card" class="card no-print">
               <div class="section-header"><div><h3>Shared Textbooks</h3></div><span id="tb-count-badge" class="green-badge">0</span></div>
               <input id="tb-search" type="search" placeholder="Search textbook, author..." class="mb-sm" />
               <div id="tb-list" class="library-list"></div>
@@ -915,6 +902,6 @@
   <!-- Toast Notifications -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=32"></script>
+  <script type="module" src="app.js?v=34"></script>
 </body>
 </html>
