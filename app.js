@@ -2341,8 +2341,8 @@ function getCompletedMicroPlansAndCos(book, unit) {
     const p = s.payload; if (!p) return;
     if (p.isUnitPlan && p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
       (p.microPlans || []).forEach((mp) => { addCos(mp.selectedCos); addCos(mp.plan?.mapped_cos); matchingPlansMap.set(mp.id, mp); });
-    } else if (p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
-      addCos(p.selectedCos); addCos(p.plan?.mapped_cos); matchingPlansMap.set(mp.id, p);
+    } else if (!p.isUnitPlan && p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
+      addCos(p.selectedCos); addCos(p.plan?.mapped_cos); matchingPlansMap.set(p.id, p);
     }
   });
 
@@ -2350,7 +2350,7 @@ function getCompletedMicroPlansAndCos(book, unit) {
     if (p.isUnitPlan && p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
       (p.microPlans || []).forEach((mp) => { addCos(mp.selectedCos); addCos(mp.plan?.mapped_cos); matchingPlansMap.set(mp.id, mp); });
     } else if (!p.isUnitPlan && p.meta?.bookId === book.id && p.unitLabel === unitLabel) {
-      addCos(p.selectedCos); addCos(p.plan?.mapped_cos); matchingPlansMap.set(mp.id, p);
+      addCos(p.selectedCos); addCos(p.plan?.mapped_cos); matchingPlansMap.set(p.id, p);
     }
   });
 
