@@ -189,6 +189,7 @@ h1, h2, h3, h4, p { margin-top: 0; }
 .badge-count { background: var(--tangerine-soft); color: var(--tangerine); font-size: 0.72rem; padding: 1px 7px; border-radius: 999px; margin-left: auto; }
 
 .form-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.form-grid-3 { display: grid; grid-template-columns: 0.9fr 1.2fr 1fr; gap: 10px; }
 .field { display: flex; flex-direction: column; gap: 5px; }
 .field label { font-size: 0.84rem; font-weight: 600; }
 input[type="text"], input[type="number"], input[type="search"], input[type="email"],
@@ -282,6 +283,151 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
 
 .tab-view { display: none; }
 .tab-view.active { display: block; }
+
+/* ==================== COLLAPSIBLE CARDS & GROUPS (LIBRARY, MICRO/UNIT PLAN, TEXTBOOKS) ==================== */
+details.collapsible-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  margin-bottom: 14px;
+  overflow: hidden;
+}
+
+details.collapsible-card > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 14px 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  user-select: none;
+  background: var(--surface);
+}
+details.collapsible-card > summary::-webkit-details-marker { display: none; }
+
+.collapse-summary-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1;
+  min-width: 190px;
+}
+
+.collapse-chevron {
+  display: inline-block;
+  font-size: 0.9rem;
+  color: var(--green);
+  transition: transform 0.18s ease;
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+details.collapsible-card[open] > summary .collapse-chevron {
+  transform: rotate(90deg);
+}
+
+details.collapsible-card > summary:hover {
+  background: var(--surface-alt);
+}
+
+.collapsible-body {
+  padding: 14px 16px 16px;
+  border-top: 1px solid var(--border);
+}
+
+details.library-group-details {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+details.library-group-details > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 11px 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-weight: 600;
+  user-select: none;
+}
+details.library-group-details > summary::-webkit-details-marker { display: none; }
+details.library-group-details[open] > summary {
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-alt);
+}
+details.library-group-details[open] > summary .collapse-chevron {
+  transform: rotate(90deg);
+}
+
+.library-group-body {
+  padding: 10px 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.tb-uploaded-box {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  margin-top: 10px;
+}
+
+.tb-uploaded-list {
+  display: grid;
+  gap: 6px;
+  max-height: 230px;
+  overflow-y: auto;
+  margin-top: 8px;
+}
+
+.tb-uploaded-row {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tb-group-subblock {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  overflow: hidden;
+}
+.tb-group-subblock > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 11px 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  user-select: none;
+}
+.tb-group-subblock > summary::-webkit-details-marker { display: none; }
+.tb-group-subblock[open] > summary {
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-alt);
+}
+.tb-group-subblock[open] > summary .collapse-chevron {
+  transform: rotate(90deg);
+}
+.tb-group-subbody {
+  padding: 12px;
+}
 
 /* CO Checklist (No Outer Container, Show All) */
 .co-checklist { display: grid; gap: 8px; padding: 0; background: transparent; border: none; max-height: none; overflow: visible; }
@@ -713,7 +859,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
 }
 
 @media (max-width: 768px) {
-  .lesson-step-grid-3, .tlm-bb-split { grid-template-columns: 1fr; }
+  .lesson-step-grid-3, .tlm-bb-split, .form-grid-3 { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 600px) {
