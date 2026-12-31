@@ -7,9 +7,6 @@ import {
   getFirestore, collection, doc, getDoc, getDocs, setDoc, deleteDoc,
   arrayUnion, arrayRemove, increment, query, orderBy
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
-import {
-  getStorage, ref as storageRef, uploadBytes, getDownloadURL, deleteObject
-} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-storage.js";
 
 import * as fbCfg from "./firebase-config.js";
 const firebaseConfig = fbCfg.firebaseConfig || fbCfg.default || null;
@@ -71,7 +68,6 @@ const state = {
 
 let auth = null;
 let db = null;
-let storage = null;
 let deferredInstallPrompt = null;
 const audioEngine = new Audio();
 const activeAudioState = { groupId: null, src: "" };
@@ -1171,7 +1167,6 @@ function openPublicPreview(item) {
 
   const isQuiz = item.kind === "exam" && item.raw?.mode === "quiz";
   const shareUrl = getShowcaseItemShareLink(item);
-  const pdfUrl = item.kind === "textbook" ? safeMediaUrl(item.raw?.pdfUrl) : "";
 
   $("#pub-prev-play-quiz-btn")?.classList.toggle("hidden", !isQuiz);
   if ($("#pub-prev-play-quiz-btn")) $("#pub-prev-play-quiz-btn").textContent = "🎮 Play Quiz";
@@ -1179,10 +1174,7 @@ function openPublicPreview(item) {
   $("#pub-prev-link-btn")?.classList.toggle("hidden", !shareUrl);
   $("#pub-prev-wa-btn")?.classList.toggle("hidden", !shareUrl);
   $("#pub-prev-download-btn")?.classList.remove("hidden");
-  if ($("#pub-prev-pdf-btn")) {
-    $("#pub-prev-pdf-btn").classList.toggle("hidden", !pdfUrl);
-    if (pdfUrl) $("#pub-prev-pdf-btn").href = pdfUrl;
-  }
+  $("#pub-prev-pdf-btn")?.classList.add("hidden");
   if ($("#pub-prev-print-mode")) $("#pub-prev-print-mode").value = state.printMode || "student";
 
   if ($("#pub-prev-link-btn")) {
@@ -1353,7 +1345,6 @@ function initFirebase() {
     const app = initializeApp(firebaseConfig);
     auth = getAuth(app);
     db = getFirestore(app);
-    storage = getStorage(app);
     state.initError = "";
 
     onAuthStateChanged(auth, async (user) => {
@@ -1589,6 +1580,21 @@ function renderAllLists() {
   renderLibrarySharedSection();
 }
 
+async function deleteTextbookSourceFromFirestore(pdfHash) {
+  if (!db || !pdfHash || !state.isAdmin) return;
+  try {
+    const metaRef = doc(db, "textbook_sources", pdfHash);
+    const metaSnap = await getDoc(metaRef).catch(() => null);
+    if (metaSnap && metaSnap.exists()) {
+      const count = Number(metaSnap.data()?.chunkCount || 0);
+      for (let i = 0; i < count; i++) {
+        await deleteDoc(doc(db, "textbook_sources", pdfHash, "chunks", String(i))).catch(() => {});
+      }
+      await deleteDoc(metaRef).catch(() => {});
+    }
+  } catch {}
+}
+
 async function adminDeleteSharedItem(colName, itemId) {
   if (!state.isAdmin) { showToast("Only Admin can delete shared items."); return; }
   if (!confirm("Admin Delete: Permanently delete this item for all users?")) return;
@@ -1599,11 +1605,9 @@ async function adminDeleteSharedItem(colName, itemId) {
     }
     if (colName === "textbooks") {
       const target = state.textbooks.find((x) => (x._docId || x.id) === itemId);
-      if (target?.pdfStoragePath && storage) {
-        const stillReferencedElsewhere = state.textbooks.some((x) => (x._docId || x.id) !== itemId && x.pdfStoragePath === target.pdfStoragePath);
-        if (!stillReferencedElsewhere) {
-          await deleteObject(storageRef(storage, target.pdfStoragePath)).catch(() => {});
-        }
+      if (target?.pdfHash) {
+        const stillReferencedElsewhere = state.textbooks.some((x) => (x._docId || x.id) !== itemId && x.pdfHash === target.pdfHash);
+        if (!stillReferencedElsewhere) await deleteTextbookSourceFromFirestore(target.pdfHash);
       }
     }
     await deleteDoc(doc(db, colName, itemId));
@@ -2010,8 +2014,7 @@ function renderApprovalList() {
             const contributors = Array.from(new Set([...(existingBook.contributors || [existingBook.authorName]), item.authorName].filter(Boolean)));
             const mergedBook = {
               ...existingBook,
-              pdfUrl: existingBook.pdfUrl || item.payload.pdfUrl || "",
-              pdfStoragePath: existingBook.pdfStoragePath || item.payload.pdfStoragePath || "",
+              hasCloudSource: Boolean(existingBook.hasCloudSource || item.payload.hasCloudSource),
               pdfHash: existingBook.pdfHash || item.payload.pdfHash || "",
               pdfFileName: existingBook.pdfFileName || item.payload.pdfFileName || "",
               pdfFileSize: existingBook.pdfFileSize || item.payload.pdfFileSize || 0,
@@ -3180,7 +3183,7 @@ function renderCoCoverageDashboard() {
   badge.textContent = `${grandCovered}/${grandTotal} COs (${overallPct}%)`;
 }
 
-// ==================== PDF & IMAGE TEXTBOOK EXTRACTOR ====================
+// ==================== PDF & IMAGE TEXTBOOK EXTRACTOR (SPARK PLAN) ====================
 function inferClassFromText(text) {
   const s = String(text || "");
   const romanMap = { I: "1", II: "2", III: "3", IV: "4", V: "5", VI: "6", VII: "7", VIII: "8", IX: "9", X: "10", XI: "11", XII: "12" };
@@ -3260,54 +3263,142 @@ async function getPdfFromIdb(pdfHash) {
   }
 }
 
-async function ensureCloudPdfForFile(arrayBuffer, pdfHash, fileName, statusEl) {
-  await savePdfToIdb(pdfHash, arrayBuffer, fileName);
-  if (!storage || !state.user) return { pdfUrl: "", pdfStoragePath: "", storageError: "Not signed in" };
+function arrayBufferToBase64(buf) {
+  const bytes = new Uint8Array(buf);
+  let bin = "";
+  const step = 0x8000;
+  for (let i = 0; i < bytes.length; i += step) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + step));
+  }
+  return btoa(bin);
+}
 
-  const path = `textbooks_pdfs/${pdfHash}.pdf`;
-  const sRef = storageRef(storage, path);
+function base64ToArrayBuffer(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes.buffer;
+}
+
+function serializePageMapInfo(info) {
+  if (!info) return null;
+  return {
+    offset: info.offset ?? null,
+    printedToPdf: Array.from(info.printedToPdf?.entries?.() || []),
+    pdfToPrinted: Array.from(info.pdfToPrinted?.entries?.() || []),
+    minPrinted: info.minPrinted ?? null,
+    maxPrinted: info.maxPrinted ?? null,
+    numPages: info.numPages || 0
+  };
+}
+
+function deserializePageMapInfo(raw) {
+  if (!raw) return { offset: null, printedToPdf: new Map(), pdfToPrinted: new Map(), minPrinted: null, maxPrinted: null, numPages: 0 };
+  return {
+    offset: raw.offset ?? null,
+    printedToPdf: new Map(raw.printedToPdf || []),
+    pdfToPrinted: new Map(raw.pdfToPrinted || []),
+    minPrinted: raw.minPrinted ?? null,
+    maxPrinted: raw.maxPrinted ?? null,
+    numPages: raw.numPages || 0
+  };
+}
+
+async function saveTextbookSourceToFirestore({
+  pdfHash, fileName, fileSize, numPages, isScanned, metaTitle, pagesText, pageMapInfo, arrayBuffer, statusEl
+}) {
+  if (!db || !state.user || !pdfHash) return { ok: false, reason: "Not signed in" };
   try {
-    try {
-      const existingUrl = await getDownloadURL(sRef);
-      return { pdfUrl: existingUrl, pdfStoragePath: path, storageError: "" };
-    } catch {
-      if (statusEl) statusEl.textContent = `Uploading "${fileName}" to Cloud Storage so all users can continue units...`;
-      await uploadBytes(sRef, new Uint8Array(arrayBuffer.slice(0)), {
-        contentType: "application/pdf",
-        customMetadata: { fileName: String(fileName || "textbook.pdf") }
-      });
-      const pdfUrl = await getDownloadURL(sRef);
-      return { pdfUrl, pdfStoragePath: path, storageError: "" };
+    const metaRef = doc(db, "textbook_sources", pdfHash);
+    const existingMeta = await getDoc(metaRef).catch(() => null);
+    if (existingMeta && existingMeta.exists() && Number(existingMeta.data()?.chunkCount || 0) > 0) {
+      return { ok: true, mode: existingMeta.data().mode };
     }
+
+    let mode = "text";
+    let payloadStr = "";
+    if (isScanned) {
+      if (!arrayBuffer || arrayBuffer.byteLength > 10 * 1024 * 1024) {
+        return { ok: false, reason: "Scanned PDF > 10 MB cached locally only" };
+      }
+      mode = "pdf_b64";
+      payloadStr = arrayBufferToBase64(arrayBuffer);
+    } else {
+      payloadStr = JSON.stringify(pagesText || []);
+    }
+
+    const CHUNK_SIZE = 500000;
+    const chunks = [];
+    for (let i = 0; i < payloadStr.length; i += CHUNK_SIZE) {
+      chunks.push(payloadStr.slice(i, i + CHUNK_SIZE));
+    }
+
+    if (statusEl) statusEl.textContent = `Saving textbook pages to cloud (${chunks.length} chunk${chunks.length === 1 ? "" : "s"})...`;
+    for (let i = 0; i < chunks.length; i++) {
+      await setDoc(doc(db, "textbook_sources", pdfHash, "chunks", String(i)), {
+        index: i,
+        data: chunks[i]
+      });
+    }
+
+    await setDoc(metaRef, {
+      pdfHash,
+      fileName: fileName || "textbook.pdf",
+      fileSize: Number(fileSize || 0),
+      numPages: Number(numPages || 0),
+      isScanned: Boolean(isScanned),
+      metaTitle: metaTitle || "",
+      pageMap: serializePageMapInfo(pageMapInfo),
+      mode,
+      chunkCount: chunks.length,
+      authorId: state.user.uid,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    });
+
+    return { ok: true, mode };
   } catch (err) {
-    console.warn("Firebase Storage PDF upload warning:", err.message);
-    return { pdfUrl: "", pdfStoragePath: "", storageError: err.message };
+    console.warn("Firestore textbook_sources sync warning:", err.message);
+    return { ok: false, reason: err.message };
   }
 }
 
-async function fetchPdfArrayBufferFromCloud(pdfUrl) {
-  if (!pdfUrl) throw new Error("No cloud PDF URL on this textbook.");
-  try {
-    const directRes = await fetch(pdfUrl);
-    if (directRes.ok) return await directRes.arrayBuffer();
-  } catch {
-    // Fall back to authenticated Cloudflare Worker PDF relay when Storage CORS is not configured
+async function loadTextbookSourceFromFirestore(pdfHash) {
+  if (!db || !state.user || !pdfHash) return null;
+  const metaSnap = await getDoc(doc(db, "textbook_sources", pdfHash));
+  if (!metaSnap.exists()) return null;
+  const meta = metaSnap.data();
+  const count = Number(meta.chunkCount || 0);
+  if (!count) return null;
+
+  const chunkSnaps = await Promise.all(
+    Array.from({ length: count }, (_, i) => getDoc(doc(db, "textbook_sources", pdfHash, "chunks", String(i))))
+  );
+  const fullStr = chunkSnaps.map((s) => (s.exists() ? String(s.data()?.data || "") : "")).join("");
+  if (!fullStr) return null;
+
+  if (meta.mode === "pdf_b64") {
+    return {
+      mode: "pdf_b64",
+      arrayBuffer: base64ToArrayBuffer(fullStr),
+      fileName: meta.fileName || "textbook.pdf",
+      fileSize: Number(meta.fileSize || 0),
+      numPages: Number(meta.numPages || 0),
+      isScanned: Boolean(meta.isScanned),
+      metaTitle: meta.metaTitle || ""
+    };
   }
 
-  if (!auth?.currentUser || !GENERATE_FUNCTION_URL) {
-    throw new Error("Could not download PDF from cloud storage.");
-  }
-  const idToken = await auth.currentUser.getIdToken();
-  const proxyRes = await fetch(GENERATE_FUNCTION_URL.trim(), {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
-    body: JSON.stringify({ action: "fetchPdf", pdfUrl })
-  });
-  if (!proxyRes.ok) {
-    const errData = await proxyRes.json().catch(() => ({}));
-    throw new Error(errData?.error?.message || `Cloud PDF fetch failed (${proxyRes.status})`);
-  }
-  return await proxyRes.arrayBuffer();
+  return {
+    mode: "text",
+    pagesText: JSON.parse(fullStr),
+    pageMapInfo: deserializePageMapInfo(meta.pageMap),
+    numPages: Number(meta.numPages || 0),
+    isScanned: false,
+    fileName: meta.fileName || "textbook.pdf",
+    fileSize: Number(meta.fileSize || 0),
+    metaTitle: meta.metaTitle || ""
+  };
 }
 
 function normalizeUnitNum(num) {
@@ -3399,15 +3490,13 @@ function findDuplicateTextbook(pdfHash, fileName, fileSize) {
     loadConfirmedUnitsCache(pdfHash)?.confirmedUnits ||
     null;
 
-  const cloudPdf = matches.find((m) => m.pdfUrl) || null;
   const editableDoc = matches.find((b) => b.authorId === state.user?.uid || state.isAdmin) || null;
   const publicPrimary = matches.find((b) => b.isPublic || state.textbooks.some((tb) => tb.id === b.id)) || null;
   const mergeTargetId = (!editableDoc && publicPrimary) ? (publicPrimary._docId || publicPrimary.id) : null;
 
   return {
     ...primary,
-    pdfUrl: cloudPdf?.pdfUrl || primary.pdfUrl || "",
-    pdfStoragePath: cloudPdf?.pdfStoragePath || primary.pdfStoragePath || "",
+    hasCloudSource: matches.some((m) => m.hasCloudSource),
     _editableId: editableDoc ? editableDoc.id : null,
     _mergeTargetId: mergeTargetId,
     units: mergedUnits,
@@ -3618,10 +3707,55 @@ const TEXTBOOK_L6_SCHEMA = {
   required: ["book_summary", "units"]
 };
 
-async function loadPdfBufferIntoExtractor(arrayBuffer, {
-  fileName, fileSize, pdfHash, existingDoc = null, pdfUrl = "", pdfStoragePath = "", storageWarning = "", autoResumeConfirmed = false
-} = {}) {
+async function applyLoadedPdfToExtractorState(loadedObj, { autoResumeConfirmed = false, cloudNote = "" } = {}) {
   const upBox = $("#tb-upload-success"), waitBox = $("#tb-please-wait");
+  state.tbLoadedPdf = loadedObj;
+
+  const { pageMapInfo, numPages, isScanned, pdfFileName, existingDoc, pdfHash } = loadedObj;
+  const bookRangeHint = pageMapInfo?.minPrinted !== null && pageMapInfo?.minPrinted !== undefined
+    ? ` • Book pages ${pageMapInfo.minPrinted}–${pageMapInfo.maxPrinted}`
+    : "";
+  upBox.classList.remove("hidden");
+  upBox.textContent = `✅ Ready: ${pdfFileName} (${numPages} PDF pages${bookRangeHint}${isScanned ? " • Scanned/Vision mode" : ""}${cloudNote})`;
+
+  if (autoResumeConfirmed && existingDoc) {
+    const storedConfirmed =
+      (existingDoc.confirmedUnits?.length ? existingDoc.confirmedUnits : null) ||
+      loadConfirmedUnitsCache(pdfHash)?.confirmedUnits ||
+      null;
+
+    if (storedConfirmed && storedConfirmed.length) {
+      const extractedUnits = existingDoc.units || [];
+      state.tbConfirmedUnits = sanitizeConfirmedUnits(storedConfirmed);
+      const remaining = state.tbConfirmedUnits
+        .filter((u) => !isUnitAlreadyExtracted(u, extractedUnits))
+        .map((u) => ({ ...u, checked: true, alreadyExtracted: false }));
+      state.tbDetectedUnits = remaining;
+      state.tbUnitsConfirmed = true;
+      $("#tb-resume-prompt")?.classList.add("hidden");
+      $("#tb-step4-wrap")?.classList.add("hidden");
+      renderStep5UnitSelector();
+      waitBox.classList.add("hidden");
+      showToast(
+        remaining.length
+          ? `PDF loaded! ${remaining.length} remaining unit(s) ready to extract in Step 5.`
+          : "PDF loaded — all units in this textbook are already extracted!"
+      );
+      return;
+    }
+    waitBox.classList.add("hidden");
+    await detectTitleAndUnitsFromPdf();
+    return;
+  }
+
+  if (!existingDoc) {
+    await detectTitleAndUnitsFromPdf();
+  } else {
+    waitBox.classList.add("hidden");
+  }
+}
+
+async function parsePdfArrayBuffer(arrayBuffer) {
   const pdfjsLib = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.8.69/build/pdf.min.mjs");
   pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.8.69/build/pdf.worker.min.mjs";
   const pdf = await pdfjsLib.getDocument({ data: arrayBuffer.slice(0) }).promise;
@@ -3645,67 +3779,14 @@ async function loadPdfBufferIntoExtractor(arrayBuffer, {
 
   const isScanned = totalChars < 300;
   const pageMapInfo = await buildPdfPrintedPageMap(pdf, pagesMeta, pdf.numPages);
-
-  state.tbLoadedPdf = {
-    file: { name: fileName || "textbook.pdf", size: fileSize || arrayBuffer.byteLength },
-    pdf, numPages: pdf.numPages, pagesText, pageMapInfo, isScanned, metaTitle,
-    pdfHash, pdfFileName: fileName || "textbook.pdf", pdfFileSize: fileSize || arrayBuffer.byteLength,
-    pdfUrl: pdfUrl || existingDoc?.pdfUrl || "",
-    pdfStoragePath: pdfStoragePath || existingDoc?.pdfStoragePath || "",
-    existingDoc
-  };
-
-  const bookRangeHint = pageMapInfo.minPrinted !== null
-    ? ` • Book pages ${pageMapInfo.minPrinted}–${pageMapInfo.maxPrinted}`
-    : "";
-  const cloudNote = state.tbLoadedPdf.pdfUrl
-    ? " • ☁️ Exact PDF synced"
-    : (storageWarning ? ` • Local browser only (${storageWarning})` : "");
-  upBox.classList.remove("hidden");
-  upBox.textContent = `✅ Ready: ${state.tbLoadedPdf.pdfFileName} (${pdf.numPages} PDF pages${bookRangeHint}${isScanned ? " • Scanned/Vision mode" : ""}${cloudNote})`;
-
-  if (autoResumeConfirmed && existingDoc) {
-    const storedConfirmed =
-      (existingDoc.confirmedUnits?.length ? existingDoc.confirmedUnits : null) ||
-      loadConfirmedUnitsCache(pdfHash)?.confirmedUnits ||
-      null;
-
-    if (storedConfirmed && storedConfirmed.length) {
-      const extractedUnits = existingDoc.units || [];
-      state.tbConfirmedUnits = sanitizeConfirmedUnits(storedConfirmed);
-      const remaining = state.tbConfirmedUnits
-        .filter((u) => !isUnitAlreadyExtracted(u, extractedUnits))
-        .map((u) => ({ ...u, checked: true, alreadyExtracted: false }));
-      state.tbDetectedUnits = remaining;
-      state.tbUnitsConfirmed = true;
-      $("#tb-resume-prompt")?.classList.add("hidden");
-      $("#tb-step4-wrap")?.classList.add("hidden");
-      renderStep5UnitSelector();
-      waitBox.classList.add("hidden");
-      showToast(
-        remaining.length
-          ? `Exact PDF loaded! ${remaining.length} remaining unit(s) ready to extract in Step 5.`
-          : "Exact PDF loaded — all units in this textbook are already extracted!"
-      );
-      return;
-    }
-    waitBox.classList.add("hidden");
-    await detectTitleAndUnitsFromPdf();
-    return;
-  }
-
-  if (!existingDoc) {
-    await detectTitleAndUnitsFromPdf();
-  } else {
-    waitBox.classList.add("hidden");
-  }
+  return { pdf, numPages: pdf.numPages, pagesText, pageMapInfo, isScanned, metaTitle };
 }
 
 async function handlePdfFileSelected(file) {
   const upBox = $("#tb-upload-success"), errEl = $("#tb-error"), waitBox = $("#tb-please-wait");
   errEl.classList.add("hidden"); upBox.classList.add("hidden");
   waitBox.classList.remove("hidden");
-  $("#tb-please-wait-text").textContent = `Checking "${file.name}" and uploading exact PDF...`;
+  $("#tb-please-wait-text").textContent = `Checking "${file.name}" and reading PDF pages...`;
 
   state.tbUnitsConfirmed = false;
   state.tbDetectedUnits = [];
@@ -3721,7 +3802,21 @@ async function handlePdfFileSelected(file) {
   try {
     const arrayBuffer = await file.arrayBuffer();
     const pdfHash = await computePdfHash(arrayBuffer);
-    const cloudPdf = await ensureCloudPdfForFile(arrayBuffer, pdfHash, file.name, $("#tb-please-wait-text"));
+    await savePdfToIdb(pdfHash, arrayBuffer, file.name);
+
+    const parsed = await parsePdfArrayBuffer(arrayBuffer);
+    const syncRes = await saveTextbookSourceToFirestore({
+      pdfHash,
+      fileName: file.name,
+      fileSize: file.size,
+      numPages: parsed.numPages,
+      isScanned: parsed.isScanned,
+      metaTitle: parsed.metaTitle,
+      pagesText: parsed.pagesText,
+      pageMapInfo: parsed.pageMapInfo,
+      arrayBuffer,
+      statusEl: $("#tb-please-wait-text")
+    });
 
     const existing = findDuplicateTextbook(pdfHash, file.name, file.size);
     if (existing) {
@@ -3739,15 +3834,19 @@ async function handlePdfFileSelected(file) {
       if ($("#tb-medium") && existing.medium) $("#tb-medium").value = existing.medium;
     }
 
-    await loadPdfBufferIntoExtractor(arrayBuffer, {
-      fileName: file.name,
-      fileSize: file.size,
+    const cloudNote = syncRes.ok
+      ? " • ☁️ Synced for all users"
+      : (syncRes.reason ? ` • Local cache (${syncRes.reason})` : "");
+
+    await applyLoadedPdfToExtractorState({
+      file: { name: file.name, size: file.size },
+      ...parsed,
       pdfHash,
-      existingDoc: existing,
-      pdfUrl: cloudPdf.pdfUrl || existing?.pdfUrl || "",
-      pdfStoragePath: cloudPdf.pdfStoragePath || existing?.pdfStoragePath || "",
-      storageWarning: cloudPdf.storageError || ""
-    });
+      pdfFileName: file.name,
+      pdfFileSize: file.size,
+      hasCloudSource: Boolean(syncRes.ok || existing?.hasCloudSource),
+      existingDoc: existing
+    }, { cloudNote });
   } catch (err) {
     waitBox.classList.add("hidden");
     errEl.textContent = `PDF upload error: ${err.message}`;
@@ -3771,47 +3870,76 @@ async function continueUnitsFromUploadedBook(book) {
 
   try {
     waitBox.classList.remove("hidden");
-    $("#tb-please-wait-text").textContent = `Loading exact PDF for "${book.title}"...`;
+    $("#tb-please-wait-text").textContent = `Loading uploaded textbook "${book.title}"...`;
     $("#tb-resume-prompt")?.classList.add("hidden");
     $("#tb-step4-wrap")?.classList.add("hidden");
     $("#tb-step5-wrap")?.classList.add("hidden");
 
+    // 1) Try local exact PDF binary from IndexedDB
     const idbRec = await getPdfFromIdb(book.pdfHash);
-    let arrayBuffer = idbRec?.buffer || null;
+    if (idbRec?.buffer) {
+      const parsed = await parsePdfArrayBuffer(idbRec.buffer);
+      await applyLoadedPdfToExtractorState({
+        file: { name: book.pdfFileName || idbRec.fileName || `${book.title}.pdf`, size: book.pdfFileSize || idbRec.buffer.byteLength },
+        ...parsed,
+        pdfHash: book.pdfHash || "",
+        pdfFileName: book.pdfFileName || idbRec.fileName || `${book.title}.pdf`,
+        pdfFileSize: book.pdfFileSize || idbRec.buffer.byteLength,
+        hasCloudSource: Boolean(book.hasCloudSource),
+        existingDoc: book
+      }, { autoResumeConfirmed: true, cloudNote: " • 💾 Exact local PDF" });
 
-    if (!arrayBuffer && book.pdfUrl) {
-      $("#tb-please-wait-text").textContent = `Downloading exact PDF from cloud for "${book.title}"...`;
-      arrayBuffer = await fetchPdfArrayBufferFromCloud(book.pdfUrl);
-      if (book.pdfHash) {
-        await savePdfToIdb(book.pdfHash, arrayBuffer, book.pdfFileName || `${book.title}.pdf`);
-      }
-    }
-
-    if (!arrayBuffer) {
-      waitBox.classList.add("hidden");
-      upBox.classList.remove("hidden");
-      upBox.textContent = `ℹ️ "${book.title}" has no cloud PDF attached yet. Select the PDF file in Choose File above once to extract remaining units and link the PDF for all users.`;
-      $("#tb-pdf-file")?.focus();
-      showToast("Please select the PDF file once above to attach it for remaining units.");
+      const targetEl = $("#tb-step5-wrap")?.classList.contains("hidden") ? $("#tb-step4-wrap") : $("#tb-step5-wrap");
+      targetEl?.scrollIntoView({ behavior: "smooth" });
       return;
     }
 
-    const pdfHash = book.pdfHash || await computePdfHash(arrayBuffer);
-    await loadPdfBufferIntoExtractor(arrayBuffer, {
-      fileName: book.pdfFileName || `${book.title}.pdf`,
-      fileSize: book.pdfFileSize || arrayBuffer.byteLength,
-      pdfHash,
-      existingDoc: book,
-      pdfUrl: book.pdfUrl || "",
-      pdfStoragePath: book.pdfStoragePath || "",
-      autoResumeConfirmed: true
-    });
+    // 2) Try Firestore Spark-safe textbook_sources
+    const cloudSrc = await loadTextbookSourceFromFirestore(book.pdfHash);
+    if (cloudSrc) {
+      if (cloudSrc.mode === "pdf_b64") {
+        await savePdfToIdb(book.pdfHash, cloudSrc.arrayBuffer, cloudSrc.fileName);
+        const parsed = await parsePdfArrayBuffer(cloudSrc.arrayBuffer);
+        await applyLoadedPdfToExtractorState({
+          file: { name: cloudSrc.fileName, size: cloudSrc.fileSize },
+          ...parsed,
+          pdfHash: book.pdfHash || "",
+          pdfFileName: cloudSrc.fileName,
+          pdfFileSize: cloudSrc.fileSize,
+          hasCloudSource: true,
+          existingDoc: book
+        }, { autoResumeConfirmed: true, cloudNote: " • ☁️ Cloud PDF loaded" });
+      } else {
+        await applyLoadedPdfToExtractorState({
+          file: { name: cloudSrc.fileName, size: cloudSrc.fileSize },
+          pdf: null,
+          numPages: cloudSrc.numPages,
+          pagesText: cloudSrc.pagesText,
+          pageMapInfo: cloudSrc.pageMapInfo,
+          isScanned: false,
+          metaTitle: cloudSrc.metaTitle,
+          pdfHash: book.pdfHash || "",
+          pdfFileName: cloudSrc.fileName,
+          pdfFileSize: cloudSrc.fileSize,
+          hasCloudSource: true,
+          existingDoc: book
+        }, { autoResumeConfirmed: true, cloudNote: " • ☁️ Cloud pages loaded" });
+      }
 
-    const targetEl = $("#tb-step5-wrap")?.classList.contains("hidden") ? $("#tb-step4-wrap") : $("#tb-step5-wrap");
-    targetEl?.scrollIntoView({ behavior: "smooth" });
+      const targetEl = $("#tb-step5-wrap")?.classList.contains("hidden") ? $("#tb-step4-wrap") : $("#tb-step5-wrap");
+      targetEl?.scrollIntoView({ behavior: "smooth" });
+      return;
+    }
+
+    // 3) Older textbook uploaded before Cloud Source sync
+    waitBox.classList.add("hidden");
+    upBox.classList.remove("hidden");
+    upBox.textContent = `ℹ️ "${book.title}" was uploaded before Cloud Sync. Select its PDF file in Choose File above once to save it for all users and extract remaining units.`;
+    $("#tb-pdf-file")?.focus();
+    showToast("Select the PDF file once above to link it for remaining units.");
   } catch (err) {
     waitBox.classList.add("hidden");
-    errEl.textContent = `Could not load uploaded PDF: ${err.message}`;
+    errEl.textContent = `Could not load textbook source: ${err.message}`;
     errEl.classList.remove("hidden");
   }
 }
@@ -3843,6 +3971,7 @@ async function detectTitleAndUnitsFromPdf() {
     let parts = [];
     let openingCombinedText = "";
     if (isScanned) {
+      if (!pdf) throw new Error("Scanned PDF requires uploading the PDF file on this device.");
       parts = await renderPdfPagesToImages(pdf, startP, Math.min(endP, startP + 8), $("#tb-please-wait-text"));
     } else {
       openingCombinedText = pagesText.slice(startP - 1, endP).map((s) => {
@@ -3996,18 +4125,25 @@ function renderDetectedUnitsForStep4() {
     row.querySelector(".du-peek-btn").addEventListener("click", async () => {
       const peekBox = row.querySelector(".pdf-peek-box");
       if (!peekBox.classList.contains("hidden")) { peekBox.classList.add("hidden"); return; }
-      if (!state.tbLoadedPdf?.pdf) return;
+      if (!state.tbLoadedPdf) return;
       const pNum = Math.max(1, Math.min(state.tbLoadedPdf.numPages, Number(row.querySelector(".du-from").value) || 1));
       const printedP = pageMapInfo?.pdfToPrinted?.get(pNum) ?? u.book_from_page ?? null;
       peekBox.classList.remove("hidden");
-      peekBox.innerHTML = `<small class="muted">Rendering PDF Page ${pNum}...</small>`;
-      const page = await state.tbLoadedPdf.pdf.getPage(pNum);
-      const vp = page.getViewport({ scale: 0.7 });
-      const canvas = document.createElement("canvas");
-      canvas.width = vp.width; canvas.height = vp.height;
-      await page.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
-      peekBox.innerHTML = `<div class="muted mb-sm">PDF Page ${pNum}${printedP ? ` (Book Page ${printedP})` : ""}</div>`;
-      peekBox.appendChild(canvas);
+
+      if (state.tbLoadedPdf.pdf) {
+        peekBox.innerHTML = `<small class="muted">Rendering PDF Page ${pNum}...</small>`;
+        const page = await state.tbLoadedPdf.pdf.getPage(pNum);
+        const vp = page.getViewport({ scale: 0.7 });
+        const canvas = document.createElement("canvas");
+        canvas.width = vp.width; canvas.height = vp.height;
+        await page.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
+        peekBox.innerHTML = `<div class="muted mb-sm">PDF Page ${pNum}${printedP ? ` (Book Page ${printedP})` : ""}</div>`;
+        peekBox.appendChild(canvas);
+      } else {
+        const txt = state.tbLoadedPdf.pagesText?.[pNum - 1]?.text || "";
+        peekBox.innerHTML = `<div class="muted mb-sm">PDF Page ${pNum}${printedP ? ` (Book Page ${printedP})` : ""} — Cloud Text Preview</div>
+          <p style="text-align:left;font-size:0.8rem;margin:0;white-space:pre-wrap">${escapeHtml(txt.slice(0, 650))}${txt.length > 650 ? "..." : ""}</p>`;
+      }
     });
 
     box.appendChild(row);
@@ -4082,7 +4218,7 @@ async function handleTextbookSubmit(e) {
     let parts = [], selectedUnitSummary = "", pdfMeta = {};
 
     if (sourceType === "pdf") {
-      if (!state.tbLoadedPdf) throw new Error("Please select and upload a PDF file first (or pick an uploaded PDF below).");
+      if (!state.tbLoadedPdf) throw new Error("Please select and upload a PDF file first (or click Continue Units on an uploaded textbook below).");
       if (!state.tbUnitsConfirmed) throw new Error("Please confirm Step 4 (Units & PDF Page Numbers) first.");
 
       const existingUnits = state.tbLoadedPdf?.existingDoc?.units || [];
@@ -4091,14 +4227,14 @@ async function handleTextbookSubmit(e) {
       );
       if (!picked.length) throw new Error("Please select at least one remaining Unit in Step 5 to extract.");
 
-      const { pdf, pagesText, isScanned, numPages, pdfHash, pdfFileName, pdfFileSize, pdfUrl, pdfStoragePath } = state.tbLoadedPdf;
+      const { pdf, pagesText, isScanned, numPages, pdfHash, pdfFileName, pdfFileSize, hasCloudSource } = state.tbLoadedPdf;
       pdfMeta = {
         pdfHash, pdfFileName, pdfFileSize,
-        pdfUrl: pdfUrl || state.tbLoadedPdf.existingDoc?.pdfUrl || "",
-        pdfStoragePath: pdfStoragePath || state.tbLoadedPdf.existingDoc?.pdfStoragePath || ""
+        hasCloudSource: Boolean(hasCloudSource || state.tbLoadedPdf.existingDoc?.hasCloudSource)
       };
 
       if (isScanned) {
+        if (!pdf) throw new Error("Scanned PDF requires selecting the PDF file on this device.");
         statusEl.textContent = "Converting selected chapters for Vision AI...";
         for (const u of picked) {
           const endCap = Math.min(u.to_page, u.from_page + 7, numPages);
@@ -4235,21 +4371,21 @@ function renderUploadedTextbooksDirectory() {
   filtered.forEach((b) => {
     const docId = b._docId || b.id;
     const totalCos = (b.units || []).reduce((acc, u) => acc + (u.cos?.length || 0), 0);
-    const hasCloudPdf = Boolean(b.pdfUrl);
+    const hasCloudSrc = Boolean(b.hasCloudSource);
     const row = document.createElement("div");
     row.className = "tb-uploaded-row";
     row.innerHTML = `
       <div style="flex:1;min-width:150px">
         <div style="font-weight:600;font-size:0.85rem">
           ${escapeHtml(b.title)}
-          <span class="${hasCloudPdf ? "green-badge" : "tangerine-badge"}" style="font-size:0.68rem;padding:2px 6px;margin-left:4px">${hasCloudPdf ? "📄 Cloud PDF" : "⚠️ Link PDF"}</span>
+          <span class="${hasCloudSrc ? "green-badge" : "tangerine-badge"}" style="font-size:0.68rem;padding:2px 6px;margin-left:4px">${hasCloudSrc ? "☁️ PDF Ready" : "⚠️ Link PDF"}</span>
         </div>
         <div class="muted" style="font-size:0.76rem">
           Class ${escapeHtml(b.classLevel)} • ${escapeHtml(b.subject)} • ${escapeHtml(b.medium)} • ${(b.units || []).length}U / ${totalCos} COs • By ${escapeHtml(b.authorName || "Teacher")}
         </div>
       </div>
       <div class="action-bar">
-        <button type="button" class="btn btn-primary btn-sm tb-dir-sel-btn" title="Load this PDF &amp; Continue Extracting Remaining Units">Continue Units</button>
+        <button type="button" class="btn btn-primary btn-sm tb-dir-sel-btn" title="Load this Textbook &amp; Continue Extracting Remaining Units">Continue Units</button>
         <button type="button" class="icon-btn sm tb-dir-prev-btn" title="Preview">👁️</button>
         ${state.isAdmin ? `<button type="button" class="icon-btn sm tb-dir-del-btn" style="color:var(--danger)" title="Admin Delete">🗑️</button>` : ""}
       </div>`;
@@ -5463,8 +5599,7 @@ function init() {
           const contributors = Array.from(new Set([...(existingBook.contributors || [existingBook.authorName]), toPublish.authorName].filter(Boolean)));
           const mergedBook = {
             ...existingBook,
-            pdfUrl: existingBook.pdfUrl || toPublish.pdfUrl || "",
-            pdfStoragePath: existingBook.pdfStoragePath || toPublish.pdfStoragePath || "",
+            hasCloudSource: Boolean(existingBook.hasCloudSource || toPublish.hasCloudSource),
             pdfHash: existingBook.pdfHash || toPublish.pdfHash || "",
             pdfFileName: existingBook.pdfFileName || toPublish.pdfFileName || "",
             pdfFileSize: existingBook.pdfFileSize || toPublish.pdfFileSize || 0,
